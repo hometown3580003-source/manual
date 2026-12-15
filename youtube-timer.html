@@ -349,26 +349,102 @@
     margin: 10px 0 8px;
     line-height: 1.6;
   }
-  textarea#urlInput {
-    width: 100%;
-    min-height: 140px;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    padding: 10px;
-    font-family: 'DM Mono', monospace;
-    font-size: 12px;
-    line-height: 1.6;
-    color: var(--text);
-    background: #fafaf7;
-    resize: vertical;
+  ol.url-list {
+    list-style: none;
+    padding: 0;
+    margin: 0;
   }
-  textarea#urlInput:focus { outline: none; border-color: var(--accent); }
-  .save-row {
+  .url-row {
+    display: flex;
+    align-items: stretch;
+    gap: 6px;
+    background: #fafaf7;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 6px;
+    margin-bottom: 6px;
+    transition: box-shadow 0.15s, border-color 0.15s;
+  }
+  .url-row.playing { border-color: var(--accent); background: rgba(42,125,46,0.06); }
+  .url-row.dragging {
+    box-shadow: 0 6px 16px rgba(0,0,0,0.18);
+    border-color: var(--accent);
+    background: #fff;
+    position: relative;
+    z-index: 5;
+  }
+  .handle {
+    width: 30px;
     display: flex;
     align-items: center;
+    justify-content: center;
+    color: var(--muted);
+    font-size: 18px;
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    border-radius: 6px;
+  }
+  .handle:active { background: rgba(0,0,0,0.05); cursor: grabbing; }
+  .row-main { flex: 1; min-width: 0; }
+  .row-top { display: flex; align-items: center; gap: 6px; }
+  .row-num {
+    font-family: 'DM Mono', monospace;
+    font-size: 12px;
+    color: var(--muted);
+    min-width: 18px;
+    text-align: right;
+  }
+  .row-input {
+    flex: 1;
+    min-width: 0;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px;
+    font-family: 'DM Mono', monospace;
+    font-size: 16px; /* iPhone で拡大されないように */
+    color: var(--text);
+    background: #fff;
+  }
+  .row-input:focus { outline: none; border-color: var(--accent); }
+  .row-sub {
+    font-size: 11px;
+    color: var(--muted);
+    margin: 4px 0 0 24px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-height: 14px;
+  }
+  .url-row.playing .row-sub { color: var(--accent); font-weight: 700; }
+  .url-row.failed .row-sub { color: var(--warn); }
+  .url-row.invalid .row-sub { color: var(--red); }
+  .row-btns {
+    display: grid;
+    grid-template-columns: 30px 30px;
+    grid-template-rows: 1fr 1fr;
+    gap: 4px;
+  }
+  .row-btn {
+    border: 1px solid var(--border);
+    background: #fff;
+    color: var(--muted);
+    border-radius: 6px;
+    font-size: 13px;
+    cursor: pointer;
+    padding: 0;
+    min-height: 26px;
+  }
+  .row-btn:disabled { opacity: 0.3; }
+  .row-btn.del { grid-row: span 2; grid-column: 2; color: var(--red); }
+  .row-btn.up { grid-column: 1; grid-row: 1; }
+  .row-btn.down { grid-column: 1; grid-row: 2; }
+  .add-row {
+    display: flex;
     justify-content: space-between;
-    margin-top: 8px;
-    gap: 8px;
+    align-items: center;
+    margin-top: 4px;
   }
   .save-status { font-size: 11px; color: var(--accent); }
   .btn-small {
@@ -378,36 +454,6 @@
     border-color: var(--accent);
     color: #fff;
   }
-  ol.track-list {
-    margin-top: 10px;
-    padding-left: 0;
-    list-style: none;
-    font-size: 12px;
-  }
-  ol.track-list li {
-    display: flex;
-    gap: 8px;
-    padding: 5px 0;
-    border-top: 1px dashed var(--border);
-    align-items: baseline;
-  }
-  ol.track-list li .num {
-    font-family: 'DM Mono', monospace;
-    color: var(--muted);
-    min-width: 22px;
-  }
-  ol.track-list li .t {
-    flex: 1;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  ol.track-list li.playing .t { color: var(--accent); font-weight: 700; }
-  ol.track-list li.failed .t { color: var(--warn); text-decoration: line-through; }
-  ol.track-list li.invalid .t { color: var(--red); }
-  ol.track-list li .st { font-size: 11px; color: var(--muted); white-space: nowrap; }
-  ol.track-list li.failed .st { color: var(--warn); }
-  ol.track-list li.invalid .st { color: var(--red); }
 
   /* オプション */
   .option-row {
@@ -513,17 +559,17 @@
   <details class="list-box" id="listBox">
     <summary>曲リスト（YouTubeのURL）<span id="listCount"></span></summary>
     <div class="list-help">
-      1行に1つ、YouTubeのURLを貼ってください。<br>
+      1つの欄に1曲ずつ、YouTubeのURLを貼ってください。<br>
       上から順に5分ずつ流れ、最後まで行ったら1曲目に戻ります。<br>
       5分より短い曲は、5分たつまで同じ曲をくり返します。<br>
+      左の ≡ を押したまま上下に動かすか、▲▼ で順番を変えられます。<br>
       入力した内容はこの端末に自動で保存されます。
     </div>
-    <textarea id="urlInput" placeholder="https://www.youtube.com/watch?v=...&#10;https://youtu.be/...&#10;https://music.youtube.com/watch?v=..."></textarea>
-    <div class="save-row">
+    <ol class="url-list" id="urlList"></ol>
+    <div class="add-row">
       <span class="save-status" id="saveStatus"></span>
-      <button class="btn btn-small" onclick="saveList(true)">保存</button>
+      <button class="btn btn-small" onclick="addRow()">＋ 曲を追加</button>
     </div>
-    <ol class="track-list" id="trackList"></ol>
 
     <label class="option-row">
       <input type="checkbox" id="voiceToggle" checked onchange="saveOptions()">
@@ -532,7 +578,7 @@
   </details>
 
   <div class="note">
-    ※ 音量をONにしてください<br>
+    ※ 音量をONにしてください。声が出ない時は、マナーモード（消音）を解除してください<br>
     ※ 画面をロックしたり別のアプリに切り替えると音楽が止まります。<br>
     　画面はつけたままでお使いください。
   </div>
@@ -541,7 +587,8 @@
 <script>
 // ===== 設定 =====
 const BLOCK_SEC = 5 * 60;          // 1曲あたりの時間（5分）
-const STORE_URLS = 'musicFocusTimer.urls';
+const STORE_LIST = 'musicFocusTimer.list';   // 曲リスト（配列で保存）
+const STORE_URLS_OLD = 'musicFocusTimer.urls'; // 以前の保存形式（1行1URL）
 const STORE_MIN = 'musicFocusTimer.minutes';
 const STORE_VOICE = 'musicFocusTimer.voice';
 
@@ -554,13 +601,16 @@ let timer = null;
 let running = false;
 let finished = false;
 let currentBlock = -1;      // 今が何番目の5分か
-let tracks = [];            // 解析済みの曲リスト
+let tracks = [];            // 曲リスト（1欄＝1曲）
 let trackPos = 0;           // 今流している曲（tracks の番号）
 let player = null;
 let playerReady = false;
 let failStreak = 0;         // 連続で再生できなかった回数
 let stuckCheck = null;
 let wakeLock = null;
+let switching = false;      // アナウンス中（次の曲を待っている）
+let pendingPos = 0;         // アナウンス後に流す曲
+let currentRemoved = false; // 流している曲をリストから消した
 
 // ===== URL の読み取り =====
 function parseTime(t) {
@@ -572,8 +622,8 @@ function parseTime(t) {
 }
 
 function parseUrl(line) {
-  const raw = line.trim();
-  if (!raw) return null;
+  const raw = (line || '').trim();
+  if (!raw) return { type: 'empty', raw: '' };
   if (/^[A-Za-z0-9_-]{11}$/.test(raw)) return { type: 'video', id: raw, start: 0, raw };
   let u;
   try {
@@ -602,84 +652,248 @@ function parseUrl(line) {
   return { type: 'invalid', raw };
 }
 
-function playableTracks() {
-  return tracks.filter(t => t.type !== 'invalid');
-}
+function isPlayable(t) { return t && (t.type === 'video' || t.type === 'playlist'); }
+function playableTracks() { return tracks.filter(isPlayable); }
 
-// ===== 曲リストの保存と表示 =====
+// ===== 曲リストの保存と読み込み =====
 function loadList() {
-  const saved = localStorage.getItem(STORE_URLS) || '';
-  document.getElementById('urlInput').value = saved;
-  applyList(saved);
+  let raws = null;
+  try { raws = JSON.parse(localStorage.getItem(STORE_LIST) || 'null'); } catch (e) { raws = null; }
+  if (!Array.isArray(raws)) {
+    // 以前の形式（テキスト欄に1行1URL）から引き継ぐ
+    const old = localStorage.getItem(STORE_URLS_OLD) || '';
+    raws = old.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+    if (raws.length) localStorage.setItem(STORE_LIST, JSON.stringify(raws));
+  }
+  tracks = raws.map(parseUrl);
+  if (!tracks.length) tracks.push(parseUrl(''));
+  renderList();
   if (!playableTracks().length) document.getElementById('listBox').open = true;
 }
 
-function applyList(text) {
-  const old = tracks;
-  tracks = text.split(/\r?\n/).map(parseUrl).filter(Boolean);
-  // 以前の曲名・エラー状態を引き継ぐ
-  tracks.forEach(t => {
-    const prev = old.find(o => o.raw === t.raw);
-    if (prev) { t.title = prev.title; t.failed = prev.failed; }
-  });
-  if (trackPos >= tracks.length) trackPos = 0;
-  renderList();
-}
-
 let saveTimer = null;
-function saveList(manual) {
-  const text = document.getElementById('urlInput').value;
-  localStorage.setItem(STORE_URLS, text);
-  applyList(text);
+function saveList() {
+  localStorage.setItem(STORE_LIST, JSON.stringify(tracks.map(t => t.raw).filter(Boolean)));
   const st = document.getElementById('saveStatus');
-  st.textContent = manual ? '保存しました ✓' : '自動保存しました';
+  st.textContent = '保存しました ✓';
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => st.textContent = '', 2500);
+  saveTimer = setTimeout(() => st.textContent = '', 2000);
+  updateListCount();
   if (!running) cueFirst();
 }
 
+// ===== 曲リストの表示 =====
+function rowStatus(t, i) {
+  if (running && !currentRemoved && i === trackPos && isPlayable(t)) return { cls: 'playing', text: '♪ 再生中' + (t.title ? '：' + t.title : '') };
+  if (t.type === 'empty') return { cls: '', text: '' };
+  if (t.type === 'invalid') return { cls: 'invalid', text: 'YouTubeのURLとして読み取れません' };
+  if (t.failed) return { cls: 'failed', text: '⚠ 埋め込み再生できない動画です（飛ばします）' };
+  if (t.title) return { cls: '', text: t.title };
+  return { cls: '', text: t.type === 'playlist' ? 'プレイリスト' : 'OK' };
+}
+
 function renderList() {
-  const ol = document.getElementById('trackList');
+  const ol = document.getElementById('urlList');
   ol.innerHTML = '';
-  tracks.forEach((t, i) => {
-    const li = document.createElement('li');
-    let label, st = '';
-    if (t.type === 'invalid') {
-      li.className = 'invalid';
-      label = t.raw;
-      st = '読み取れないURL';
-    } else {
-      label = t.title || (t.type === 'playlist' ? 'プレイリスト' : t.raw);
-      if (t.failed) { li.className = 'failed'; st = '埋め込み不可'; }
-      if (running && i === trackPos) { li.className = 'playing'; st = '再生中'; }
-    }
-    const num = document.createElement('span');
-    num.className = 'num';
-    num.textContent = (i + 1) + '.';
-    const tt = document.createElement('span');
-    tt.className = 't';
-    tt.textContent = label;
-    const s = document.createElement('span');
-    s.className = 'st';
-    s.textContent = st;
-    li.append(num, tt, s);
-    ol.appendChild(li);
-  });
-  const n = playableTracks().length;
-  document.getElementById('listCount').textContent = n ? '　' + n + '曲' : '';
+  tracks.forEach((t, i) => ol.appendChild(buildRow(t, i)));
+  updateListCount();
   updateNowPlaying();
 }
 
+function buildRow(t, i) {
+  const li = document.createElement('li');
+  li.className = 'url-row';
+  li.dataset.idx = String(i);
+
+  const handle = document.createElement('div');
+  handle.className = 'handle';
+  handle.textContent = '≡';
+  handle.setAttribute('aria-label', '押したまま上下に動かして並べ替え');
+  setupDrag(handle, li);
+
+  const main = document.createElement('div');
+  main.className = 'row-main';
+  const top = document.createElement('div');
+  top.className = 'row-top';
+  const num = document.createElement('span');
+  num.className = 'row-num';
+  num.textContent = String(i + 1);
+  const input = document.createElement('input');
+  input.className = 'row-input';
+  input.type = 'url';
+  input.inputMode = 'url';
+  input.autocomplete = 'off';
+  input.autocapitalize = 'off';
+  input.spellcheck = false;
+  input.placeholder = 'https://youtu.be/...';
+  input.value = t.raw;
+  input.addEventListener('input', () => onRowInput(li, input.value));
+  top.append(num, input);
+  const sub = document.createElement('div');
+  sub.className = 'row-sub';
+  main.append(top, sub);
+
+  const btns = document.createElement('div');
+  btns.className = 'row-btns';
+  const up = document.createElement('button');
+  up.className = 'row-btn up';
+  up.textContent = '▲';
+  up.setAttribute('aria-label', '上へ');
+  up.onclick = () => moveRow(rowIndex(li), -1);
+  const down = document.createElement('button');
+  down.className = 'row-btn down';
+  down.textContent = '▼';
+  down.setAttribute('aria-label', '下へ');
+  down.onclick = () => moveRow(rowIndex(li), 1);
+  const del = document.createElement('button');
+  del.className = 'row-btn del';
+  del.textContent = '×';
+  del.setAttribute('aria-label', '削除');
+  del.onclick = () => removeRow(rowIndex(li));
+  btns.append(up, down, del);
+
+  li.append(handle, main, btns);
+  paintRow(li, i);
+  return li;
+}
+
+function rowIndex(li) {
+  return Array.prototype.indexOf.call(document.getElementById('urlList').children, li);
+}
+
+// 1行の表示（番号・状態・ボタン）だけを更新（入力中のフォーカスを保つため）
+function paintRow(li, i) {
+  const t = tracks[i];
+  if (!t) return;
+  const st = rowStatus(t, i);
+  li.className = 'url-row' + (st.cls ? ' ' + st.cls : '');
+  li.querySelector('.row-num').textContent = String(i + 1);
+  li.querySelector('.row-sub').textContent = st.text;
+  li.querySelector('.row-btn.up').disabled = (i === 0);
+  li.querySelector('.row-btn.down').disabled = (i === tracks.length - 1);
+}
+
+function paintAllRows() {
+  const rows = document.getElementById('urlList').children;
+  for (let i = 0; i < rows.length; i++) paintRow(rows[i], i);
+  updateListCount();
+  updateNowPlaying();
+}
+
+function updateListCount() {
+  const n = playableTracks().length;
+  document.getElementById('listCount').textContent = n ? '　' + n + '曲' : '';
+}
+
+let inputTimer = null;
+function onRowInput(li, value) {
+  const i = rowIndex(li);
+  const old = tracks[i];
+  const t = parseUrl(value);
+  if (old && old.raw === t.raw) { t.title = old.title; t.failed = old.failed; }
+  tracks[i] = t;
+  paintRow(li, i);
+  clearTimeout(inputTimer);
+  inputTimer = setTimeout(saveList, 600);
+}
+
+function addRow() {
+  tracks.push(parseUrl(''));
+  renderList();
+  const inputs = document.querySelectorAll('.row-input');
+  const last = inputs[inputs.length - 1];
+  if (last) last.focus();
+}
+
+function removeRow(i) {
+  if (i < 0) return;
+  tracks.splice(i, 1);
+  if (running) {
+    // 今流している曲を消した場合は、5分たったら消した位置の次の曲へ
+    if (i < trackPos) trackPos--;
+    else if (i === trackPos) { trackPos = i - 1; currentRemoved = true; }
+  }
+  if (!tracks.length) tracks.push(parseUrl(''));
+  if (!running && trackPos >= tracks.length) trackPos = 0;
+  renderList();
+  saveList();
+}
+
+// from の行を to の位置へ移す
+function reorder(from, to) {
+  if (from === to || from < 0 || to < 0 || from >= tracks.length || to >= tracks.length) return;
+  const current = running ? tracks[trackPos] : null;
+  const [t] = tracks.splice(from, 1);
+  tracks.splice(to, 0, t);
+  if (current) trackPos = tracks.indexOf(current);
+  saveList();
+}
+
+function moveRow(i, dir) {
+  const to = i + dir;
+  if (to < 0 || to >= tracks.length) return;
+  reorder(i, to);
+  renderList();
+}
+
+// ===== ドラッグで並べ替え（iPhone のタッチ対応） =====
+function setupDrag(handle, li) {
+  let dragging = false;
+  let fromIndex = -1;
+  let scrollTimer = null;
+
+  handle.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    dragging = true;
+    fromIndex = rowIndex(li);
+    try { handle.setPointerCapture(e.pointerId); } catch (err) {}
+    li.classList.add('dragging');
+  });
+
+  handle.addEventListener('pointermove', e => {
+    if (!dragging) return;
+    e.preventDefault();
+    const y = e.clientY;
+    const list = document.getElementById('urlList');
+    const others = Array.from(list.children).filter(r => r !== li);
+    let before = null;
+    for (const r of others) {
+      const box = r.getBoundingClientRect();
+      if (y < box.top + box.height / 2) { before = r; break; }
+    }
+    if (before) { if (li.nextSibling !== before) list.insertBefore(li, before); }
+    else if (list.lastChild !== li) list.appendChild(li);
+
+    // 画面の端に来たら少しスクロール
+    clearInterval(scrollTimer);
+    if (y < 70) scrollTimer = setInterval(() => window.scrollBy(0, -8), 16);
+    else if (y > window.innerHeight - 70) scrollTimer = setInterval(() => window.scrollBy(0, 8), 16);
+  });
+
+  const end = () => {
+    if (!dragging) return;
+    dragging = false;
+    clearInterval(scrollTimer);
+    li.classList.remove('dragging');
+    const toIndex = rowIndex(li);
+    reorder(fromIndex, toIndex);
+    renderList();
+  };
+  handle.addEventListener('pointerup', end);
+  handle.addEventListener('pointercancel', end);
+}
+
 function updateNowPlaying() {
-  const n = tracks.length;
   const t = tracks[trackPos];
-  document.getElementById('npCount').textContent = (running && n) ? (trackPos + 1) + ' / ' + n : '-';
-  if (running && t) {
-    document.getElementById('npTitle').textContent = t.title || '読み込み中…';
+  const count = document.getElementById('npCount');
+  const title = document.getElementById('npTitle');
+  count.textContent = (running && !currentRemoved && isPlayable(t)) ? (trackPos + 1) + ' / ' + tracks.length : '-';
+  if (running && !currentRemoved && isPlayable(t)) {
+    title.textContent = t.title || '読み込み中…';
   } else if (!playableTracks().length) {
-    document.getElementById('npTitle').textContent = '曲リストにURLを入れてください';
+    title.textContent = '曲リストにURLを入れてください';
   } else if (!running && !finished && elapsed === 0) {
-    document.getElementById('npTitle').textContent = 'スタートで1曲目から再生します';
+    title.textContent = 'スタートで1曲目から再生します';
   }
 }
 
@@ -718,30 +932,31 @@ function cueFirst() {
   }
 }
 
-// 指定の曲（tracks の番号）を再生
+// 指定の曲（tracks の番号）を再生。空欄・読めない欄は飛ばす
 function playTrack(pos) {
-  if (!playerReady || !tracks.length) return;
-  trackPos = pos % tracks.length;
-  // 読み取れない行は飛ばす
+  switching = false;
+  currentRemoved = false;
+  if (!playerReady || !tracks.length || !playableTracks().length) return;
+  trackPos = ((pos % tracks.length) + tracks.length) % tracks.length;
   let guard = 0;
-  while (tracks[trackPos].type === 'invalid' && guard < tracks.length) {
+  while (!isPlayable(tracks[trackPos]) && guard < tracks.length) {
     trackPos = (trackPos + 1) % tracks.length;
     guard++;
   }
   const t = tracks[trackPos];
-  if (t.type === 'invalid') return;
+  if (!isPlayable(t)) return;
+  loadEntry(t);
+  hideTapPlay();
+  watchForStuck();
+  paintAllRows();
+}
+
+function loadEntry(t) {
   if (t.type === 'playlist') {
     player.loadPlaylist({ list: t.list, listType: 'playlist', index: 0 });
   } else {
     player.loadVideoById({ videoId: t.id, startSeconds: t.start || 0 });
   }
-  hideTapPlay();
-  watchForStuck();
-  renderList();
-}
-
-function nextTrack() {
-  playTrack(trackPos + 1);
 }
 
 function onPlayerState(e) {
@@ -750,22 +965,20 @@ function onPlayerState(e) {
     failStreak = 0;
     hideTapPlay();
     const t = tracks[trackPos];
-    if (t) {
+    if (t && running) {
       t.failed = false;
       try {
         const title = player.getVideoData().title;
         if (title) t.title = title;
       } catch (err) {}
-      renderList();
+      paintAllRows();
     }
-  } else if (e.data === S.ENDED && running) {
-    // 5分たつ前に曲が終わったら、同じ曲をもう一度
+  } else if (e.data === S.ENDED && running && !switching) {
+    // 5分たつ前に曲が終わったら、同じ曲を最初からもう一度
     const t = tracks[trackPos];
-    if (t && t.type === 'playlist') {
-      player.loadPlaylist({ list: t.list, listType: 'playlist', index: 0 });
-    } else if (t) {
-      player.seekTo(t.start || 0, true);
-      player.playVideo();
+    if (isPlayable(t)) {
+      loadEntry(t);
+      watchForStuck();
     }
   }
 }
@@ -775,7 +988,7 @@ function onPlayerError(e) {
   const t = tracks[trackPos];
   if (t) t.failed = true;
   failStreak++;
-  renderList();
+  paintAllRows();
   if (failStreak >= playableTracks().length) {
     showBanner('⚠ 再生できる曲がありません。URLを確かめてください', 'warn');
     document.getElementById('npTitle').textContent = '再生できる曲がありません';
@@ -785,24 +998,26 @@ function onPlayerError(e) {
     ? '埋め込み再生が許可されていない'
     : '再生できない';
   showBanner('⚠ ' + (trackPos + 1) + '番目は' + reason + 'ため、次の曲にしました', 'warn');
-  nextTrack();
+  playTrack(trackPos + 1);
 }
 
-// iPhone で自動再生が止められた時に「タップして再生」を出す
+// iPhone で再生が止められた時に「タップして再生」を出す
 function watchForStuck() {
   clearTimeout(stuckCheck);
   stuckCheck = setTimeout(() => {
-    if (!running || !playerReady) return;
+    if (!running || !playerReady || switching) return;
     const st = player.getPlayerState();
     if (st !== YT.PlayerState.PLAYING && st !== YT.PlayerState.BUFFERING) showTapPlay();
-  }, 5000);
+  }, 6000);
 }
 function showTapPlay() { document.getElementById('tapPlay').classList.add('show'); }
 function hideTapPlay() { document.getElementById('tapPlay').classList.remove('show'); }
 function tapToPlay() {
   hideTapPlay();
   if (!running) return;
-  player.playVideo();
+  const st = player.getPlayerState();
+  if (st === YT.PlayerState.CUED || st === -1 || st === YT.PlayerState.ENDED) loadEntry(tracks[trackPos]);
+  else player.playVideo();
   watchForStuck();
 }
 
@@ -877,17 +1092,39 @@ function updateDisplay() {
   updateSegments();
 }
 
+// ===== 音声アナウンス =====
 function voiceOn() { return document.getElementById('voiceToggle').checked; }
 
-function speak(text) {
-  if (!voiceOn()) return;
-  if (!('speechSynthesis' in window)) return;
-  window.speechSynthesis.cancel();
+function jaVoice() {
+  if (!('speechSynthesis' in window)) return null;
+  const voices = window.speechSynthesis.getVoices() || [];
+  return voices.find(v => /^ja/i.test(v.lang)) || null;
+}
+if ('speechSynthesis' in window) {
+  window.speechSynthesis.getVoices();
+  window.speechSynthesis.onvoiceschanged = () => window.speechSynthesis.getVoices();
+}
+
+// 話し終わったら onDone を呼ぶ（声がオフ・使えない時はすぐ呼ぶ）
+function speak(text, onDone) {
+  let called = false;
+  const done = () => { if (called) return; called = true; if (onDone) onDone(); };
+  if (!voiceOn() || !('speechSynthesis' in window)) { done(); return; }
+  const synth = window.speechSynthesis;
+  if (synth.speaking || synth.pending) synth.cancel();
   const utter = new SpeechSynthesisUtterance(text);
   utter.lang = 'ja-JP';
+  const v = jaVoice();
+  if (v) utter.voice = v;
   utter.rate = 0.95;
   utter.pitch = 1.1;
-  window.speechSynthesis.speak(utter);
+  utter.volume = 1;
+  utter.onend = done;
+  utter.onerror = done;
+  synth.resume();
+  synth.speak(utter);
+  // iPhone で終わりの合図が来ないこともあるので、時間でも次へ進める
+  setTimeout(done, Math.min(8000, 1500 + text.length * 220));
 }
 
 let bannerTimer = null;
@@ -926,10 +1163,15 @@ function tick() {
     const jumped = block - currentBlock;
     currentBlock = block;
     const min = block * 5;
-    speak(min + '分経過しました');
+    const nextPos = trackPos + jumped;
     showBanner('✅ ' + min + '分経過　♪ 次の曲へ');
     failStreak = 0;
-    playTrack(trackPos + jumped);
+    // 曲を止めてアナウンスし、話し終わったら次の曲へ
+    switching = true;
+    hideTapPlay();
+    if (playerReady && voiceOn()) { try { player.pauseVideo(); } catch (e) {} }
+    pendingPos = nextPos;
+    speak(min + '分経過しました', () => { if (running && switching) playTrack(pendingPos); });
   }
 }
 
@@ -953,16 +1195,23 @@ function startTimer() {
   document.querySelectorAll('.time-btn').forEach(b => b.disabled = true);
 
   showBanner('集中してください…');
-  speak('タイマーをスタートします。' + totalMinutes + '分間、頑張りましょう！');
 
   accumulatedMs = 0;
   startedAt = Date.now();
   elapsed = 0;
   currentBlock = 0;
   failStreak = 0;
+  trackPos = 0;
   tracks.forEach(t => t.failed = false);
-  // ボタンを押した瞬間に再生を始める（iPhone の自動再生対策）
-  playTrack(0);
+  switching = true;
+  paintAllRows();
+
+  // 最初に「頑張りましょう」を言い切ってから1曲目を流す
+  // （同時に流すと iPhone では声が消されるため）
+  pendingPos = 0;
+  speak('タイマーをスタートします。' + totalMinutes + '分間、頑張りましょう！', () => {
+    if (running && switching) playTrack(pendingPos);
+  });
 
   requestWakeLock();
   clearInterval(timer);
@@ -982,7 +1231,7 @@ function pauseTimer() {
   document.getElementById('btnPause').onclick = resumeTimer;
   showBanner('⏸ 一時停止中');
   releaseWakeLock();
-  renderList();
+  paintAllRows();
 }
 
 function resumeTimer() {
@@ -991,12 +1240,15 @@ function resumeTimer() {
   document.getElementById('btnPause').textContent = '一時停止';
   document.getElementById('btnPause').onclick = pauseTimer;
   document.getElementById('announceBanner').className = 'announce-banner';
-  if (playerReady) player.playVideo();
+  if (playerReady) {
+    if (switching) playTrack(pendingPos);
+    else player.playVideo();
+  }
   watchForStuck();
   requestWakeLock();
   clearInterval(timer);
   timer = setInterval(tick, 500);
-  renderList();
+  paintAllRows();
 }
 
 function finishTimer() {
@@ -1004,6 +1256,7 @@ function finishTimer() {
   clearTimeout(stuckCheck);
   running = false;
   finished = true;
+  switching = false;
   startedAt = null;
   if (playerReady) player.pauseVideo();
   hideTapPlay();
@@ -1013,7 +1266,7 @@ function finishTimer() {
   document.getElementById('btnPause').style.display = 'none';
   releaseWakeLock();
   updateDisplay();
-  renderList();
+  paintAllRows();
 }
 
 function resetTimer() {
@@ -1021,6 +1274,7 @@ function resetTimer() {
   clearTimeout(stuckCheck);
   running = false;
   finished = false;
+  switching = false;
   elapsed = 0;
   accumulatedMs = 0;
   startedAt = null;
@@ -1046,7 +1300,7 @@ function resetTimer() {
 
   buildSegments();
   updateDisplay();
-  renderList();
+  paintAllRows();
 }
 
 // ===== 画面を消さない（対応している端末のみ） =====
@@ -1067,7 +1321,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || !running) return;
   requestWakeLock();
   tick();
-  if (running && playerReady) {
+  if (running && playerReady && !switching) {
     const st = player.getPlayerState();
     if (st !== YT.PlayerState.PLAYING && st !== YT.PlayerState.BUFFERING) showTapPlay();
   }
@@ -1084,12 +1338,6 @@ document.addEventListener('visibilitychange', () => {
   }
   const savedVoice = localStorage.getItem(STORE_VOICE);
   if (savedVoice === '0') document.getElementById('voiceToggle').checked = false;
-
-  let typingTimer = null;
-  document.getElementById('urlInput').addEventListener('input', () => {
-    clearTimeout(typingTimer);
-    typingTimer = setTimeout(() => saveList(false), 800);
-  });
 
   loadList();
   buildSegments();
