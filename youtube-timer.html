@@ -455,6 +455,38 @@
     color: #fff;
   }
 
+  /* YouTube を使う・使わない */
+  .music-switch {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 14px;
+    margin-bottom: 16px;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .music-switch .sw-sub { display: block; font-size: 11px; font-weight: 400; color: var(--muted); margin-top: 2px; }
+  .music-switch input { position: absolute; opacity: 0; width: 0; height: 0; }
+  .switch-track {
+    width: 46px; height: 28px; border-radius: 14px;
+    background: var(--border); position: relative; flex-shrink: 0;
+    transition: background 0.2s;
+  }
+  .switch-track::after {
+    content: ''; position: absolute; top: 3px; left: 3px;
+    width: 22px; height: 22px; border-radius: 50%; background: #fff;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.25); transition: transform 0.2s;
+  }
+  .music-switch input:checked + .switch-track { background: var(--accent); }
+  .music-switch input:checked + .switch-track::after { transform: translateX(18px); }
+  .music-switch input:disabled + .switch-track { opacity: 0.5; }
+  body.no-music .now-playing, body.no-music #listBox { display: none; }
+  .voice-row { margin: -6px 0 16px 4px; }
+
   /* オプション */
   .option-row {
     display: flex;
@@ -489,7 +521,7 @@
 <div class="container">
   <div class="header">
     <h1>🎵 Music Focus Timer</h1>
-    <div class="tagline">5分ごとに曲が切り替わります</div>
+    <div class="tagline" id="tagline">5分ごとに曲が切り替わります</div>
   </div>
 
   <!-- 合計時間選択 -->
@@ -535,6 +567,17 @@
   <!-- アナウンスバナー -->
   <div class="announce-banner" id="announceBanner">準備OK　スタートを押してください</div>
 
+  <!-- YouTube を使う・使わない -->
+  <label class="music-switch">
+    <span>YouTubeの曲を流す<span class="sw-sub" id="musicSub">オン：5分ごとに曲が切り替わります</span></span>
+    <input type="checkbox" id="musicToggle" checked onchange="onMusicToggle()">
+    <span class="switch-track"></span>
+  </label>
+  <label class="option-row voice-row">
+    <input type="checkbox" id="voiceToggle" checked onchange="saveOptions()">
+    音声アナウンス（「頑張りましょう」「○分経過しました」）
+  </label>
+
   <!-- コントロール -->
   <div class="controls" id="controls">
     <button class="btn btn-start" id="btnStart" onclick="startTimer()">スタート</button>
@@ -571,10 +614,6 @@
       <button class="btn btn-small" onclick="addRow()">＋ 曲を追加</button>
     </div>
 
-    <label class="option-row">
-      <input type="checkbox" id="voiceToggle" checked onchange="saveOptions()">
-      音声アナウンス（「頑張りましょう」「○分経過しました」）
-    </label>
   </details>
 
   <div class="note">
@@ -591,6 +630,7 @@ const STORE_LIST = 'musicFocusTimer.list';   // 曲リスト（配列で保存�
 const STORE_URLS_OLD = 'musicFocusTimer.urls'; // 以前の保存形式（1行1URL）
 const STORE_MIN = 'musicFocusTimer.minutes';
 const STORE_VOICE = 'musicFocusTimer.voice';
+const STORE_MUSIC = 'musicFocusTimer.music';
 
 // ===== 状態 =====
 let totalMinutes = 15;
@@ -650,6 +690,26 @@ function parseUrl(line) {
   }
   if (id && /^[A-Za-z0-9_-]{11}$/.test(id)) return { type: 'video', id, start, raw };
   return { type: 'invalid', raw };
+}
+
+// YouTube を使うかどうか
+function musicOn() { return document.getElementById('musicToggle').checked; }
+
+function applyMusicMode() {
+  const on = musicOn();
+  document.body.classList.toggle('no-music', !on);
+  document.getElementById('tagline').textContent = on ? '5分ごとに曲が切り替わります' : '5分ごとにアナウンスします';
+  document.getElementById('musicSub').textContent = on ? 'オン：5分ごとに曲が切り替わります' : 'オフ：声のアナウンスだけで計ります';
+  document.querySelectorAll('.time-btn').forEach(b => {
+    const n = parseInt(b.dataset.min) / 5;
+    b.querySelector('.label').textContent = n + (on ? '曲' : 'セグメント');
+  });
+}
+
+function onMusicToggle() {
+  if (running) return;
+  localStorage.setItem(STORE_MUSIC, musicOn() ? '1' : '0');
+  applyMusicMode();
 }
 
 function isPlayable(t) { return t && (t.type === 'video' || t.type === 'playlist'); }
@@ -1005,7 +1065,7 @@ function onPlayerError(e) {
 function watchForStuck() {
   clearTimeout(stuckCheck);
   stuckCheck = setTimeout(() => {
-    if (!running || !playerReady || switching) return;
+    if (!running || !playerReady || switching || !musicOn()) return;
     const st = player.getPlayerState();
     if (st !== YT.PlayerState.PLAYING && st !== YT.PlayerState.BUFFERING) showTapPlay();
   }, 6000);
@@ -1164,6 +1224,12 @@ function tick() {
     currentBlock = block;
     const min = block * 5;
     const nextPos = trackPos + jumped;
+    if (!musicOn()) {
+      // YouTube を使わない時は、元のタイマーと同じアナウンスだけ
+      speak(min + '分経過しました');
+      showBanner('✅ ' + min + '分経過しました');
+      return;
+    }
     showBanner('✅ ' + min + '分経過　♪ 次の曲へ');
     failStreak = 0;
     // 曲を止めてアナウンスし、話し終わったら次の曲へ
@@ -1177,12 +1243,13 @@ function tick() {
 
 function startTimer() {
   if (running) return;
-  if (!playableTracks().length) {
+  const music = musicOn();
+  if (music && !playableTracks().length) {
     showBanner('⚠ 曲リストにYouTubeのURLを入れてください', 'warn');
     document.getElementById('listBox').open = true;
     return;
   }
-  if (!playerReady) {
+  if (music && !playerReady) {
     showBanner('プレーヤーを準備中です。数秒後にもう一度押してください', 'warn');
     return;
   }
@@ -1193,6 +1260,7 @@ function startTimer() {
   document.getElementById('btnPause').style.display = '';
   document.getElementById('btnReset').style.display = '';
   document.querySelectorAll('.time-btn').forEach(b => b.disabled = true);
+  document.getElementById('musicToggle').disabled = true;
 
   showBanner('集中してください…');
 
@@ -1209,8 +1277,9 @@ function startTimer() {
   // 最初に「頑張りましょう」を言い切ってから1曲目を流す
   // （同時に流すと iPhone では声が消されるため）
   pendingPos = 0;
+  if (!music) switching = false;
   speak('タイマーをスタートします。' + totalMinutes + '分間、頑張りましょう！', () => {
-    if (running && switching) playTrack(pendingPos);
+    if (music && running && switching) playTrack(pendingPos);
   });
 
   requestWakeLock();
@@ -1226,7 +1295,7 @@ function pauseTimer() {
   clearInterval(timer);
   running = false;
   clearTimeout(stuckCheck);
-  if (playerReady) player.pauseVideo();
+  if (playerReady && musicOn()) player.pauseVideo();
   document.getElementById('btnPause').textContent = '再開';
   document.getElementById('btnPause').onclick = resumeTimer;
   showBanner('⏸ 一時停止中');
@@ -1240,11 +1309,11 @@ function resumeTimer() {
   document.getElementById('btnPause').textContent = '一時停止';
   document.getElementById('btnPause').onclick = pauseTimer;
   document.getElementById('announceBanner').className = 'announce-banner';
-  if (playerReady) {
+  if (playerReady && musicOn()) {
     if (switching) playTrack(pendingPos);
     else player.playVideo();
+    watchForStuck();
   }
-  watchForStuck();
   requestWakeLock();
   clearInterval(timer);
   timer = setInterval(tick, 500);
@@ -1258,7 +1327,7 @@ function finishTimer() {
   finished = true;
   switching = false;
   startedAt = null;
-  if (playerReady) player.pauseVideo();
+  if (playerReady && musicOn()) player.pauseVideo();
   hideTapPlay();
   speak(totalMinutes + '分、終了です！お疲れ様でした！');
   showBanner('🎉 ' + totalMinutes + '分終了！お疲れ様でした！', 'done');
@@ -1293,6 +1362,7 @@ function resetTimer() {
   document.getElementById('btnPause').onclick = pauseTimer;
   document.getElementById('btnReset').style.display = 'none';
   document.querySelectorAll('.time-btn').forEach(b => b.disabled = false);
+  document.getElementById('musicToggle').disabled = false;
 
   const banner = document.getElementById('announceBanner');
   banner.textContent = '準備OK　スタートを押してください';
@@ -1321,7 +1391,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || !running) return;
   requestWakeLock();
   tick();
-  if (running && playerReady && !switching) {
+  if (running && playerReady && !switching && musicOn()) {
     const st = player.getPlayerState();
     if (st !== YT.PlayerState.PLAYING && st !== YT.PlayerState.BUFFERING) showTapPlay();
   }
@@ -1338,6 +1408,8 @@ document.addEventListener('visibilitychange', () => {
   }
   const savedVoice = localStorage.getItem(STORE_VOICE);
   if (savedVoice === '0') document.getElementById('voiceToggle').checked = false;
+  if (localStorage.getItem(STORE_MUSIC) === '0') document.getElementById('musicToggle').checked = false;
+  applyMusicMode();
 
   loadList();
   buildSegments();
