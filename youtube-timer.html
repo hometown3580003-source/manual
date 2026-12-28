@@ -325,6 +325,54 @@
   }
   .tap-play.show { display: flex; }
 
+  /* YouTube で開く・ログイン */
+  .np-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-top: 10px;
+  }
+  .btn-sub {
+    padding: 10px 8px;
+    font-size: 12px;
+    background: transparent;
+    color: var(--accent);
+    border-color: var(--accent);
+    letter-spacing: 0.04em;
+  }
+  .btn-sub:hover { background: rgba(42,125,46,0.06); }
+
+  /* ブラウザの案内（iPhone の Safari のとき） */
+  .browser-tip {
+    display: none;
+    background: rgba(200,112,0,0.07);
+    border: 1px solid var(--warn);
+    border-radius: 10px;
+    padding: 12px 14px;
+    margin-bottom: 16px;
+    font-size: 12px;
+    line-height: 1.7;
+    color: #3a3a3a;
+  }
+  .browser-tip.show { display: block; }
+  .browser-tip b { color: var(--warn); }
+  .browser-tip .btn { width: 100%; margin-top: 8px; }
+  .btn-chrome {
+    padding: 10px;
+    font-size: 13px;
+    background: var(--warn);
+    border-color: var(--warn);
+    color: #fff;
+  }
+  .ad-help {
+    font-size: 11px;
+    color: var(--muted);
+    margin-top: 10px;
+    line-height: 1.7;
+  }
+  .ad-help summary { cursor: pointer; color: var(--accent); font-weight: 700; }
+  .ad-help ol { margin: 6px 0 0 18px; }
+
   /* 曲リスト */
   details.list-box {
     background: var(--surface);
@@ -484,7 +532,7 @@
   .music-switch input:checked + .switch-track { background: var(--accent); }
   .music-switch input:checked + .switch-track::after { transform: translateX(18px); }
   .music-switch input:disabled + .switch-track { opacity: 0.5; }
-  body.no-music .now-playing, body.no-music #listBox { display: none; }
+  body.no-music .now-playing, body.no-music #listBox, body.no-music .browser-tip { display: none; }
   .voice-row { margin: -6px 0 16px 4px; }
 
   /* オプション */
@@ -585,6 +633,13 @@
     <button class="btn btn-reset" id="btnReset" onclick="resetTimer()" style="display:none">リセット</button>
   </div>
 
+  <!-- iPhone の Safari で開いている時の案内 -->
+  <div class="browser-tip" id="browserTip">
+    <b>CMを減らすには Chromeアプリ がおすすめです。</b><br>
+    Safariでは、YouTube Premiumのログインが埋め込みの曲に届かず、CMが流れることがあります。
+    <button class="btn btn-chrome" onclick="openInChrome()">Chromeアプリでこのページを開く</button>
+  </div>
+
   <!-- 再生中の曲 -->
   <div class="now-playing">
     <div class="np-head">
@@ -596,6 +651,18 @@
       <div id="player"></div>
       <button class="tap-play" id="tapPlay" onclick="tapToPlay()">▶ タップして再生</button>
     </div>
+    <div class="np-actions">
+      <button class="btn btn-sub" onclick="openYouTubeLogin()">YouTubeにログイン</button>
+      <button class="btn btn-sub" onclick="openInYouTube()">この曲をYouTubeで開く</button>
+    </div>
+    <details class="ad-help">
+      <summary>CMが流れる時は</summary>
+      <ol>
+        <li>iPhoneでは <b>Chromeアプリ</b> でこのページを開いてください。</li>
+        <li>同じChromeで「YouTubeにログイン」を押し、Premiumのアカウントでログインしてから、このページに戻ります。</li>
+        <li>それでもCMが出る時は「この曲をYouTubeで開く」でYouTubeアプリで聴けます（タイマーは時間を計り続けますが、曲の自動切り替えはこのページでだけ動きます）。</li>
+      </ol>
+    </details>
   </div>
 
   <!-- 曲リスト -->
@@ -973,7 +1040,10 @@ function onYouTubeIframeAPIReady() {
   const opts = {
     width: '100%',
     height: '100%',
-    playerVars: { playsinline: 1, rel: 0, modestbranding: 1, origin: location.origin },
+    // youtube.com の公式プレーヤーを使う（youtube-nocookie.com は使わない）。
+    // 同じブラウザで youtube.com にログインしていれば、その状態で再生されやすい
+    host: 'https://www.youtube.com',
+    playerVars: { playsinline: 1, rel: 0, origin: location.origin },
     events: {
       onReady: () => { playerReady = true; },
       onStateChange: onPlayerState,
@@ -1397,6 +1467,41 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
+// ===== ログイン・YouTube で開く・Chrome で開く =====
+function openYouTubeLogin() {
+  // 同じブラウザで youtube.com を開き、Premium のアカウントでログインしてもらう
+  window.open('https://www.youtube.com/', '_blank');
+}
+
+function openInYouTube() {
+  // 今の曲（止まっている時は1曲目）を YouTube で開く。iPhone ではアプリが開く
+  let t = (running || switching) ? tracks[trackPos] : null;
+  if (!isPlayable(t)) t = playableTracks()[0];
+  if (!t) { showBanner('⚠ 曲リストにYouTubeのURLを入れてください', 'warn'); return; }
+  if (playerReady && running) { try { player.pauseVideo(); } catch (e) {} }
+  let url;
+  if (t.type === 'playlist') {
+    url = 'https://www.youtube.com/playlist?list=' + encodeURIComponent(t.list);
+  } else {
+    url = 'https://www.youtube.com/watch?v=' + t.id + (t.start ? '&t=' + t.start + 's' : '');
+  }
+  window.open(url, '_blank');
+}
+
+function isIOS() {
+  return /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+function isIOSSafari() {
+  const ua = navigator.userAgent;
+  return isIOS() && /Safari/.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS|GSA/.test(ua);
+}
+
+function openInChrome() {
+  // Chrome アプリで同じページを開く（Chrome が入っていない時は何も起きません）
+  location.href = location.href.replace(/^https:\/\//, 'googlechromes://').replace(/^http:\/\//, 'googlechrome://');
+}
+
 // ===== 初期化 =====
 (function init() {
   const savedMin = parseInt(localStorage.getItem(STORE_MIN) || '', 10);
@@ -1410,6 +1515,8 @@ document.addEventListener('visibilitychange', () => {
   if (savedVoice === '0') document.getElementById('voiceToggle').checked = false;
   if (localStorage.getItem(STORE_MUSIC) === '0') document.getElementById('musicToggle').checked = false;
   applyMusicMode();
+
+  if (isIOSSafari()) document.getElementById('browserTip').classList.add('show');
 
   loadList();
   buildSegments();
