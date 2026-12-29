@@ -1297,23 +1297,78 @@ function unlockSpeech() {
 
 function speak(text, onDone) {
   let called = false;
-  const done = () => { if (called) return; called = true; if (onDone) onDone(); };
+  let fallback = null;
+  const done = () => { if (called) return; called = true; clearTimeout(fallback); if (onDone) onDone(); };
   if (!voiceOn() || !('speechSynthesis' in window)) { done(); return; }
   const synth = window.speechSynthesis;
-  if (synth.speaking || synth.pending || synth.paused) synth.cancel();
-  const utter = new SpeechSynthesisUtterance(text);
-  utter.lang = 'ja-JP';
-  const v = jaVoice();
-  if (v) utter.voice = v;
-  utter.rate = 0.95;
-  utter.pitch = 1.1;
-  utter.volume = 1;
-  utter.onend = done;
-  utter.onerror = done;
-  synth.resume();
-  synth.speak(utter);
-  // iPhone で終わりの合図が来ないこともあるので、時間でも次へ進める
-  setTimeout(done, Math.min(8000, 1500 + text.length * 220));
+  let tries = 0;
+  let current = 0;
+  let started = false;
+
+  const attempt = () => {
+    if (called) return;
+    tries++;
+    const id = ++current;
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.lang = 'ja-JP';
+    const v = jaVoice();
+    if (v) utter.voice = v;
+    utter.rate = 0.95;
+    utter.pitch = 1.1;
+    utter.volume = 1;
+    utter.onstart = () => {
+      if (id !== current) return;
+      started = true;
+      // iPhone で終わりの合図が来ないこともあるので、時間でも次へ進める
+      clearTimeout(fallback);
+      fallback = setTimeout(done, Math.min(10000, 1500 + text.length * 250));
+    };
+    utter.onend = () => { if (id === current) done(); };
+    utter.onerror = () => {
+      if (id !== current) return;
+      if (!started && tries < 2) retry(); else done();
+    };
+    synth.resume();
+    synth.speak(utter);
+    // 曲を流した後の iPhone では、声が詰まって始まらないことがある。
+    // 1.5秒たっても話し始めなければ、詰まりを解いてもう一度だけ話す
+    clearTimeout(fallback);
+    fallback = setTimeout(() => {
+      if (called || id !== current) return;
+      if (started || synth.speaking) {
+        started = true;
+        fallback = setTimeout(done, Math.min(10000, 1500 + text.length * 250));
+      } else if (tries < 2) {
+        retry();
+      } else {
+        done();
+      }
+    }, 1500);
+  };
+  const retry = () => {
+    current++;
+    try { synth.cancel(); } catch (e) {}
+    setTimeout(attempt, 250);
+  };
+
+  if (synth.speaking || synth.pending || synth.paused) retry();
+  else attempt();
+}
+
+// 曲を止め、止まったのを確かめてから fn を呼ぶ
+// （曲の音が残っているうちに話し始めると、iPhone では声が出ないことがあるため）
+function pauseThen(fn) {
+  if (!playerReady) { fn(); return; }
+  try { player.pauseVideo(); } catch (e) {}
+  const t0 = Date.now();
+  const check = () => {
+    let st = null;
+    try { st = player.getPlayerState(); } catch (e) {}
+    const stopped = st !== YT.PlayerState.PLAYING && st !== YT.PlayerState.BUFFERING;
+    if (stopped || Date.now() - t0 > 1000) setTimeout(fn, 400);
+    else setTimeout(check, 100);
+  };
+  check();
 }
 
 let bannerTimer = null;
@@ -1364,9 +1419,13 @@ function tick() {
     // 曲を止めてアナウンスし、話し終わったら次の曲へ
     switching = true;
     hideTapPlay();
-    if (playerReady && voiceOn()) { try { player.pauseVideo(); } catch (e) {} }
     pendingPos = nextPos;
-    speak(min + '分経過しました', () => { if (running && switching) playTrack(pendingPos); });
+    const toNext = () => { if (running && switching) playTrack(pendingPos); };
+    if (playerReady && voiceOn()) {
+      pauseThen(() => { if (running && switching) speak(min + '分経過しました', toNext); });
+    } else {
+      speak(min + '分経過しました', toNext);
+    }
   }
 }
 
@@ -1469,9 +1528,10 @@ function finishTimer() {
   finished = true;
   switching = false;
   startedAt = null;
-  if (playerReady && musicOn()) player.pauseVideo();
   hideTapPlay();
-  speak(totalMinutes + '分、終了です！お疲れ様でした！');
+  const endText = totalMinutes + '分、終了です！お疲れ様でした！';
+  if (playerReady && musicOn()) pauseThen(() => { if (finished) speak(endText); });
+  else speak(endText);
   showBanner('🎉 ' + totalMinutes + '分終了！お疲れ様でした！', 'done');
   document.getElementById('btnStart').style.display = 'none';
   document.getElementById('btnPause').style.display = 'none';
