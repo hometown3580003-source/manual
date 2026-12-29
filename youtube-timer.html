@@ -729,6 +729,13 @@
     letter-spacing: 0.3em;
   }
   .btn-start:hover { background: linear-gradient(90deg, #6a4cf0, #2fa6f0 60%, #47d8f0); }
+  /* ?min= で開いた時（Siriのショートカットなど）：スタートを押すよう光らせる */
+  .btn-start.ready-pulse { animation: start-pulse 1.6s ease-in-out infinite; }
+  @keyframes start-pulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(71, 216, 240, 0.65); transform: scale(1); }
+    50%      { box-shadow: 0 0 0 14px rgba(71, 216, 240, 0); transform: scale(1.04); }
+  }
+  @media (prefers-reduced-motion: reduce) { .btn-start.ready-pulse { animation: none; outline: 3px solid #47d8f0; } }
   .btn-pause { color: var(--warn); border-color: rgba(255, 196, 107, 0.7); background: rgba(255, 196, 107, 0.06); }
   .btn-pause:hover { background: rgba(255, 196, 107, 0.14); }
   .btn-reset { color: var(--muted); background: rgba(255, 255, 255, 0.03); }
@@ -1941,6 +1948,7 @@ function startTimer() {
   }
   running = true;
   finished = false;
+  document.getElementById('btnStart').classList.remove('ready-pulse');
 
   // 経過時間と再生中の曲が1画面に収まる並びにして、いちばん上へ
   document.body.classList.add('in-session');
@@ -2428,6 +2436,26 @@ function updateOrbit(instant) {
   else window.addEventListener('resize', layoutOrbit);
 })();
 
+// ===== URLで分数を指定（?min=15 など。Siriのショートカット用） =====
+function applyUrlMinutes() {
+  let params;
+  try { params = new URLSearchParams(location.search); } catch (e) { return 0; }
+  if (!params.has('min')) return 0;
+  const m = parseInt(params.get('min'), 10);
+  // 一度読んだら min はアドレスから消す（再読み込みで勝手に戻らないように）
+  params.delete('min');
+  try {
+    const q = params.toString();
+    history.replaceState(null, '', location.pathname + (q ? '?' + q : '') + location.hash);
+  } catch (e) {}
+  if (![15, 20, 25, 30, 45, 60].includes(m)) return 0;
+  totalMinutes = m;
+  document.querySelectorAll('.time-btn').forEach(b => {
+    b.classList.toggle('active', parseInt(b.dataset.min) === m);
+  });
+  return m;
+}
+
 // ===== 初期化 =====
 (function init() {
   const savedMin = parseInt(localStorage.getItem(STORE_MIN) || '', 10);
@@ -2437,6 +2465,9 @@ function updateOrbit(instant) {
       b.classList.toggle('active', parseInt(b.dataset.min) === savedMin);
     });
   }
+  // ?min=15 のように開いたら、その分数にセット（保存している普段の分数は変えない）
+  const urlMin = applyUrlMinutes();
+
   const savedVoice = localStorage.getItem(STORE_VOICE);
   if (savedVoice === '0') document.getElementById('voiceToggle').checked = false;
   if (localStorage.getItem(STORE_MUSIC) === '0') document.getElementById('musicToggle').checked = false;
@@ -2450,6 +2481,12 @@ function updateOrbit(instant) {
   updateDisplay();
   preloadVoices();
   document.getElementById('announceBanner').classList.add('visible');
+  if (urlMin) {
+    const b = document.getElementById('btnStart');
+    b.classList.add('ready-pulse');
+    document.getElementById('announceBanner').textContent = '⏱ ' + urlMin + '分にセットしました。スタートを押してください';
+    setTimeout(() => b.scrollIntoView({ block: 'center', behavior: 'smooth' }), 300);
+  }
 })();
 </script>
 </body>
