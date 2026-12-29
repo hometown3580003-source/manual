@@ -718,6 +718,8 @@ let wakeLock = null;
 let switching = false;      // アナウンス中（次の曲を待っている）
 let pendingPos = 0;         // アナウンス後に流す曲
 let currentRemoved = false; // 流している曲をリストから消した
+let priming = false;        // スタートのタップで、音を消して再生を許可させている最中
+let primeTimer = null;
 
 // ===== URL の読み取り =====
 function parseTime(t) {
@@ -1075,10 +1077,40 @@ function playTrack(pos) {
   }
   const t = tracks[trackPos];
   if (!isPlayable(t)) return;
+  endPrime();
+  try { player.unMute(); } catch (e) {}
   loadEntry(t);
   hideTapPlay();
   watchForStuck();
   paintAllRows();
+}
+
+// iPhone は、人のタップの最中に始めた再生しか許可しない。
+// スタートのタップの中で1曲目を音なしで再生し、動き出したらすぐ止めておく。
+// こうしておくと、アナウンスの後に1曲目を流す時にもう一度タップしなくて済む。
+function primePlayer() {
+  const t = playableTracks()[0];
+  if (!t) return;
+  priming = true;
+  try {
+    player.mute();
+    let cued = null;
+    try { cued = player.getVideoData().video_id; } catch (e) {}
+    if (t.type === 'video' && cued === t.id) player.playVideo();
+    else loadEntry(t);
+  } catch (e) {}
+  clearTimeout(primeTimer);
+  primeTimer = setTimeout(endPrime, 4000);
+}
+
+function endPrime() {
+  clearTimeout(primeTimer);
+  if (!priming) return;
+  priming = false;
+  try {
+    if (player.getPlayerState() === YT.PlayerState.PLAYING) player.pauseVideo();
+    player.unMute();
+  } catch (e) {}
 }
 
 function loadEntry(t) {
@@ -1091,6 +1123,11 @@ function loadEntry(t) {
 
 function onPlayerState(e) {
   const S = YT.PlayerState;
+  if (priming && e.data === S.PLAYING) {
+    // 再生の許可が取れた。アナウンスが終わるまで止めておく
+    endPrime();
+    return;
+  }
   if (e.data === S.PLAYING) {
     failStreak = 0;
     hideTapPlay();
@@ -1145,6 +1182,8 @@ function hideTapPlay() { document.getElementById('tapPlay').classList.remove('sh
 function tapToPlay() {
   hideTapPlay();
   if (!running) return;
+  endPrime();
+  try { player.unMute(); } catch (e) {}
   const st = player.getPlayerState();
   if (st === YT.PlayerState.CUED || st === -1 || st === YT.PlayerState.ENDED) loadEntry(tracks[trackPos]);
   else player.playVideo();
@@ -1348,6 +1387,9 @@ function startTimer() {
   // （同時に流すと iPhone では声が消されるため）
   pendingPos = 0;
   if (!music) switching = false;
+  // 声で始める時は、このタップの中で1曲目の再生許可を取っておく
+  // （声がオフの時は、すぐ下で1曲目をそのまま流す）
+  if (music && voiceOn()) primePlayer();
   speak('タイマーをスタートします。' + totalMinutes + '分間、頑張りましょう！', () => {
     if (music && running && switching) playTrack(pendingPos);
   });
@@ -1360,6 +1402,7 @@ function startTimer() {
 
 function pauseTimer() {
   if (!running) return;
+  endPrime();
   accumulatedMs += Date.now() - startedAt;
   startedAt = null;
   clearInterval(timer);
@@ -1391,6 +1434,7 @@ function resumeTimer() {
 }
 
 function finishTimer() {
+  endPrime();
   clearInterval(timer);
   clearTimeout(stuckCheck);
   running = false;
@@ -1409,6 +1453,7 @@ function finishTimer() {
 }
 
 function resetTimer() {
+  endPrime();
   clearInterval(timer);
   clearTimeout(stuckCheck);
   running = false;
