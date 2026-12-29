@@ -1725,7 +1725,7 @@ function speakSynth(text, onDone) {
 // ===== 自然な声のナレーション（ElevenLabsで作った音声ファイル） =====
 // voice/ にある mp3 を流す。読み込めない・鳴らない時だけ、端末の読み上げ声に切り替える。
 const VOICE_DIR = 'voice/';
-const VOICE_VER = '14';
+const VOICE_VER = '15';
 const voiceBlobs = {};       // key -> blob URL（先に読み込んでおき、5分ごとの切り替えで待たないように）
 const voiceLoading = {};
 let narrator = null;         // 1つの audio をずっと使い回す（iPhone はタップで一度鳴らした audio なら後からも鳴らせる）
