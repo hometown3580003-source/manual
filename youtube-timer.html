@@ -570,7 +570,7 @@
      ===================================================== */
   :root {
     --bg: #04050d;
-    --surface: rgba(14, 18, 42, 0.62);
+    --surface: rgba(14, 18, 42, 0.42);
     --border: rgba(160, 180, 255, 0.18);
     --text: #eef1ff;
     --muted: #9aa3c7;
@@ -629,8 +629,8 @@
   .timer-display, .now-playing {
     background: var(--surface);
     border-color: var(--border);
-    -webkit-backdrop-filter: blur(10px) saturate(140%);
-    backdrop-filter: blur(10px) saturate(140%);
+    -webkit-backdrop-filter: blur(5px) saturate(140%);
+    backdrop-filter: blur(5px) saturate(140%);
     box-shadow: 0 10px 40px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   }
   details.list-box, .music-switch, .time-btn, .browser-tip {
@@ -2037,8 +2037,8 @@ var cosmos = (function () {
     // 銀河（右上・ゆっくり回る）
     const gs = Math.min(W, H) * 0.7;
     ctx.save();
-    ctx.globalAlpha = 0.55;
-    ctx.translate(W * 0.8, H * 0.14);
+    ctx.globalAlpha = 0.8;
+    ctx.translate(W * 0.74, H * 0.2);
     ctx.rotate(-0.5);
     ctx.scale(1, 0.42);
     ctx.rotate(t * 0.00002);
