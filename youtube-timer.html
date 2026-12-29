@@ -720,6 +720,7 @@ let pendingPos = 0;         // アナウンス後に流す曲
 let currentRemoved = false; // 流している曲をリストから消した
 let priming = false;        // スタートのタップで、音を消して再生を許可させている最中
 let primeTimer = null;
+let primeDone = null;       // 再生許可が取れた後にすること（アナウンス）
 
 // ===== URL の読み取り =====
 function parseTime(t) {
@@ -1077,7 +1078,7 @@ function playTrack(pos) {
   }
   const t = tracks[trackPos];
   if (!isPlayable(t)) return;
-  endPrime();
+  endPrime(false);
   try { player.unMute(); } catch (e) {}
   loadEntry(t);
   hideTapPlay();
@@ -1088,9 +1089,10 @@ function playTrack(pos) {
 // iPhone は、人のタップの最中に始めた再生しか許可しない。
 // スタートのタップの中で1曲目を音なしで再生し、動き出したらすぐ止めておく。
 // こうしておくと、アナウンスの後に1曲目を流す時にもう一度タップしなくて済む。
-function primePlayer() {
+function primePlayer(onDone) {
   const t = playableTracks()[0];
-  if (!t) return;
+  if (!t) { if (onDone) onDone(); return; }
+  primeDone = onDone || null;
   priming = true;
   try {
     player.mute();
@@ -1100,17 +1102,23 @@ function primePlayer() {
     else loadEntry(t);
   } catch (e) {}
   clearTimeout(primeTimer);
-  primeTimer = setTimeout(endPrime, 4000);
+  primeTimer = setTimeout(() => endPrime(true), 3000);
 }
 
-function endPrime() {
+// 許可取りを終える。fire が true の時だけ、続きのアナウンスを始める
+// （音なし再生とアナウンスが重なると、iPhone では声が途切れて鳴らなくなるため、
+//   動画を止めてから少し待って話し始める）
+function endPrime(fire) {
   clearTimeout(primeTimer);
+  const next = primeDone;
+  primeDone = null;
   if (!priming) return;
   priming = false;
   try {
     if (player.getPlayerState() === YT.PlayerState.PLAYING) player.pauseVideo();
     player.unMute();
   } catch (e) {}
+  if (fire && next) setTimeout(next, 400);
 }
 
 function loadEntry(t) {
@@ -1124,8 +1132,8 @@ function loadEntry(t) {
 function onPlayerState(e) {
   const S = YT.PlayerState;
   if (priming && e.data === S.PLAYING) {
-    // 再生の許可が取れた。アナウンスが終わるまで止めておく
-    endPrime();
+    // 再生の許可が取れた。止めてからアナウンスへ
+    endPrime(true);
     return;
   }
   if (e.data === S.PLAYING) {
@@ -1182,7 +1190,7 @@ function hideTapPlay() { document.getElementById('tapPlay').classList.remove('sh
 function tapToPlay() {
   hideTapPlay();
   if (!running) return;
-  endPrime();
+  endPrime(false);
   try { player.unMute(); } catch (e) {}
   const st = player.getPlayerState();
   if (st === YT.PlayerState.CUED || st === -1 || st === YT.PlayerState.ENDED) loadEntry(tracks[trackPos]);
@@ -1275,12 +1283,24 @@ if ('speechSynthesis' in window) {
 }
 
 // 話し終わったら onDone を呼ぶ（声がオフ・使えない時はすぐ呼ぶ）
+// iPhone では声もタップの中で一度出しておかないと、後から話せない。
+// 音の出ない空の発声で許可だけ取っておく
+function unlockSpeech() {
+  if (!voiceOn() || !('speechSynthesis' in window)) return;
+  try {
+    const u = new SpeechSynthesisUtterance('。');
+    u.lang = 'ja-JP';
+    u.volume = 0;
+    window.speechSynthesis.speak(u);
+  } catch (e) {}
+}
+
 function speak(text, onDone) {
   let called = false;
   const done = () => { if (called) return; called = true; if (onDone) onDone(); };
   if (!voiceOn() || !('speechSynthesis' in window)) { done(); return; }
   const synth = window.speechSynthesis;
-  if (synth.speaking || synth.pending) synth.cancel();
+  if (synth.speaking || synth.pending || synth.paused) synth.cancel();
   const utter = new SpeechSynthesisUtterance(text);
   utter.lang = 'ja-JP';
   const v = jaVoice();
@@ -1387,12 +1407,20 @@ function startTimer() {
   // （同時に流すと iPhone では声が消されるため）
   pendingPos = 0;
   if (!music) switching = false;
-  // 声で始める時は、このタップの中で1曲目の再生許可を取っておく
-  // （声がオフの時は、すぐ下で1曲目をそのまま流す）
-  if (music && voiceOn()) primePlayer();
-  speak('タイマーをスタートします。' + totalMinutes + '分間、頑張りましょう！', () => {
-    if (music && running && switching) playTrack(pendingPos);
-  });
+  const startText = 'タイマーをスタートします。' + totalMinutes + '分間、頑張りましょう！';
+  const afterStartVoice = () => { if (music && running && switching) playTrack(pendingPos); };
+  if (music && voiceOn()) {
+    // このタップの中で、声と1曲目の再生許可を取っておく。
+    // 1曲目が音なしで動き出して止まってから「頑張りましょう」を言う
+    unlockSpeech();
+    primePlayer(() => {
+      if (!running || !switching) return;
+      speak(startText, afterStartVoice);
+    });
+  } else {
+    // 声がオフの時は、このタップの中で1曲目をそのまま流す
+    speak(startText, afterStartVoice);
+  }
 
   requestWakeLock();
   clearInterval(timer);
@@ -1402,7 +1430,7 @@ function startTimer() {
 
 function pauseTimer() {
   if (!running) return;
-  endPrime();
+  endPrime(false);
   accumulatedMs += Date.now() - startedAt;
   startedAt = null;
   clearInterval(timer);
@@ -1434,7 +1462,7 @@ function resumeTimer() {
 }
 
 function finishTimer() {
-  endPrime();
+  endPrime(false);
   clearInterval(timer);
   clearTimeout(stuckCheck);
   running = false;
@@ -1453,7 +1481,7 @@ function finishTimer() {
 }
 
 function resetTimer() {
-  endPrime();
+  endPrime(false);
   clearInterval(timer);
   clearTimeout(stuckCheck);
   running = false;
