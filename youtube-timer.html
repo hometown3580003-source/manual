@@ -1066,7 +1066,9 @@ function cueFirst() {
 }
 
 // 指定の曲（tracks の番号）を再生。空欄・読めない欄は飛ばす
-function playTrack(pos) {
+// viaMute が true の時は、音なしで流し始めてから音を出す
+// （iPhone の YouTube は、タップなしでも音なしなら再生させてくれるため）
+function playTrack(pos, viaMute) {
   switching = false;
   currentRemoved = false;
   if (!playerReady || !tracks.length || !playableTracks().length) return;
@@ -1079,8 +1081,14 @@ function playTrack(pos) {
   const t = tracks[trackPos];
   if (!isPlayable(t)) return;
   endPrime(false);
-  try { player.unMute(); } catch (e) {}
-  loadEntry(t);
+  if (viaMute) {
+    try { player.mute(); } catch (e) {}
+    loadEntry(t);
+    waitForPlaying(() => { try { player.unMute(); } catch (e) {} });
+  } else {
+    try { player.unMute(); } catch (e) {}
+    loadEntry(t);
+  }
   hideTapPlay();
   watchForStuck();
   paintAllRows();
@@ -1355,46 +1363,20 @@ function speak(text, onDone) {
   else attempt();
 }
 
-// 次の曲を音なしで読み込んで流し始め、動き出したら then を呼ぶ
-function preloadMuted(pos, then) {
-  if (!tracks.length || !playableTracks().length) { then(); return; }
-  let p = ((pos % tracks.length) + tracks.length) % tracks.length;
-  let guard = 0;
-  while (!isPlayable(tracks[p]) && guard < tracks.length) { p = (p + 1) % tracks.length; guard++; }
-  const t = tracks[p];
-  if (!isPlayable(t)) { then(); return; }
-  trackPos = p;
-  currentRemoved = false;
-  try { player.mute(); loadEntry(t); } catch (e) {}
-  paintAllRows();
+// 新しく読み込んだ曲が動き出したら then を呼ぶ（最大5秒待つ）
+function waitForPlaying(then) {
   const t0 = Date.now();
-  let left = false;   // 前の曲の「再生中」から一度離れたか
+  let left = false;   // 前の「再生中」の状態から一度離れたか
   const check = () => {
-    if (!running || !switching) return;
     let st = null;
     try { st = player.getPlayerState(); } catch (e) {}
     const playing = st === YT.PlayerState.PLAYING;
     if (!playing) left = true;
     const waited = Date.now() - t0;
-    if ((playing && (left || waited > 1500)) || waited > 4000) then();
+    if ((playing && (left || waited > 1500)) || waited > 5000) then();
     else setTimeout(check, 150);
   };
   setTimeout(check, 150);
-}
-
-// 音なしで流している次の曲を頭に戻し、音を出す（止めずに続けるのでタップ不要）
-function finishSwitch() {
-  if (!running || !switching) return;
-  switching = false;
-  const t = tracks[trackPos];
-  try {
-    player.seekTo((t && t.type === 'video') ? (t.start || 0) : 0, true);
-    player.unMute();
-    if (player.getPlayerState() !== YT.PlayerState.PLAYING) player.playVideo();
-  } catch (e) {}
-  hideTapPlay();
-  watchForStuck();
-  paintAllRows();
 }
 
 // 曲を止め、止まったのを確かめてから fn を呼ぶ
@@ -1464,14 +1446,13 @@ function tick() {
     pendingPos = nextPos;
     const toNext = () => { if (running && switching) playTrack(pendingPos); };
     if (playerReady && voiceOn()) {
-      // 一度止めた曲は、iPhone ではタップなしでは流し直せない。
-      // そこで曲は止めずに音だけ消して次の曲へ切り替え、音なしで流したままアナウンスする。
-      // 話し終わったら次の曲を頭に戻して音を出す
-      preloadMuted(pendingPos, () => {
-        if (!running || !switching) return;
-        setTimeout(() => {
-          if (running && switching) speak(min + '分経過しました', finishSwitch);
-        }, 400);
+      // iPhone では、曲が鳴っている間（音を消していても）声が出ない。
+      // そこで曲を止めてから話し、話し終わったら次の曲を音なしで流し始め、
+      // 動き出してから音を出す（止めた後に音ありで流すとタップを求められるため）
+      pauseThen(() => {
+        if (running && switching) speak(min + '分経過しました', () => {
+          if (running && switching) playTrack(pendingPos, true);
+        });
       });
     } else {
       speak(min + '分経過しました', toNext);
