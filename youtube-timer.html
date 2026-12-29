@@ -1363,7 +1363,10 @@ function preloadMuted(pos, then) {
   while (!isPlayable(tracks[p]) && guard < tracks.length) { p = (p + 1) % tracks.length; guard++; }
   const t = tracks[p];
   if (!isPlayable(t)) { then(); return; }
+  trackPos = p;
+  currentRemoved = false;
   try { player.mute(); loadEntry(t); } catch (e) {}
+  paintAllRows();
   const t0 = Date.now();
   let left = false;   // 前の曲の「再生中」から一度離れたか
   const check = () => {
@@ -1377,6 +1380,21 @@ function preloadMuted(pos, then) {
     else setTimeout(check, 150);
   };
   setTimeout(check, 150);
+}
+
+// 音なしで流している次の曲を頭に戻し、音を出す（止めずに続けるのでタップ不要）
+function finishSwitch() {
+  if (!running || !switching) return;
+  switching = false;
+  const t = tracks[trackPos];
+  try {
+    player.seekTo((t && t.type === 'video') ? (t.start || 0) : 0, true);
+    player.unMute();
+    if (player.getPlayerState() !== YT.PlayerState.PLAYING) player.playVideo();
+  } catch (e) {}
+  hideTapPlay();
+  watchForStuck();
+  paintAllRows();
 }
 
 // 曲を止め、止まったのを確かめてから fn を呼ぶ
@@ -1446,16 +1464,14 @@ function tick() {
     pendingPos = nextPos;
     const toNext = () => { if (running && switching) playTrack(pendingPos); };
     if (playerReady && voiceOn()) {
-      // スタートの時と同じ順番にする：次の曲を音なしで流し始める → 止める →
-      // 音を戻す → アナウンス → 次の曲を最初から流す
-      // （止まった曲を後から流し直すと、iPhone では再生させてもらえないことがあるため、
-      //   曲が流れ続けているうちに次の曲へ切り替えておく）
+      // 一度止めた曲は、iPhone ではタップなしでは流し直せない。
+      // そこで曲は止めずに音だけ消して次の曲へ切り替え、音なしで流したままアナウンスする。
+      // 話し終わったら次の曲を頭に戻して音を出す
       preloadMuted(pendingPos, () => {
         if (!running || !switching) return;
-        pauseThen(() => {
-          try { player.unMute(); } catch (e) {}
-          if (running && switching) speak(min + '分経過しました', toNext);
-        });
+        setTimeout(() => {
+          if (running && switching) speak(min + '分経過しました', finishSwitch);
+        }, 400);
       });
     } else {
       speak(min + '分経過しました', toNext);
