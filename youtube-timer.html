@@ -1355,6 +1355,30 @@ function speak(text, onDone) {
   else attempt();
 }
 
+// 次の曲を音なしで読み込んで流し始め、動き出したら then を呼ぶ
+function preloadMuted(pos, then) {
+  if (!tracks.length || !playableTracks().length) { then(); return; }
+  let p = ((pos % tracks.length) + tracks.length) % tracks.length;
+  let guard = 0;
+  while (!isPlayable(tracks[p]) && guard < tracks.length) { p = (p + 1) % tracks.length; guard++; }
+  const t = tracks[p];
+  if (!isPlayable(t)) { then(); return; }
+  try { player.mute(); loadEntry(t); } catch (e) {}
+  const t0 = Date.now();
+  let left = false;   // 前の曲の「再生中」から一度離れたか
+  const check = () => {
+    if (!running || !switching) return;
+    let st = null;
+    try { st = player.getPlayerState(); } catch (e) {}
+    const playing = st === YT.PlayerState.PLAYING;
+    if (!playing) left = true;
+    const waited = Date.now() - t0;
+    if ((playing && (left || waited > 1500)) || waited > 4000) then();
+    else setTimeout(check, 150);
+  };
+  setTimeout(check, 150);
+}
+
 // 曲を止め、止まったのを確かめてから fn を呼ぶ
 // （曲の音が残っているうちに話し始めると、iPhone では声が出ないことがあるため）
 function pauseThen(fn) {
@@ -1422,7 +1446,17 @@ function tick() {
     pendingPos = nextPos;
     const toNext = () => { if (running && switching) playTrack(pendingPos); };
     if (playerReady && voiceOn()) {
-      pauseThen(() => { if (running && switching) speak(min + '分経過しました', toNext); });
+      // スタートの時と同じ順番にする：次の曲を音なしで流し始める → 止める →
+      // 音を戻す → アナウンス → 次の曲を最初から流す
+      // （止まった曲を後から流し直すと、iPhone では再生させてもらえないことがあるため、
+      //   曲が流れ続けているうちに次の曲へ切り替えておく）
+      preloadMuted(pendingPos, () => {
+        if (!running || !switching) return;
+        pauseThen(() => {
+          try { player.unMute(); } catch (e) {}
+          if (running && switching) speak(min + '分経過しました', toNext);
+        });
+      });
     } else {
       speak(min + '分経過しました', toNext);
     }
