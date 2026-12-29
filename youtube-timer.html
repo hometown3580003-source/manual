@@ -1569,6 +1569,7 @@ function selectTime(btn) {
   btn.classList.add('active');
   totalMinutes = parseInt(btn.dataset.min);
   localStorage.setItem(STORE_MIN, String(totalMinutes));
+  preloadVoices();
   resetTimer();
   updateDisplay();
 }
@@ -1661,7 +1662,7 @@ function unlockSpeech() {
   } catch (e) {}
 }
 
-function speak(text, onDone) {
+function speakSynth(text, onDone) {
   let called = false;
   let fallback = null;
   const done = () => { if (called) return; called = true; clearTimeout(fallback); if (onDone) onDone(); };
@@ -1719,6 +1720,113 @@ function speak(text, onDone) {
 
   if (synth.speaking || synth.pending || synth.paused) retry();
   else attempt();
+}
+
+// ===== 自然な声のナレーション（ElevenLabsで作った音声ファイル） =====
+// voice/ にある mp3 を流す。読み込めない・鳴らない時だけ、端末の読み上げ声に切り替える。
+const VOICE_DIR = 'voice/';
+const VOICE_VER = '14';
+const voiceBlobs = {};       // key -> blob URL（先に読み込んでおき、5分ごとの切り替えで待たないように）
+const voiceLoading = {};
+let narrator = null;         // 1つの audio をずっと使い回す（iPhone はタップで一度鳴らした audio なら後からも鳴らせる）
+let narrateId = 0;
+
+function clipUrl(key) { return voiceBlobs[key] || (VOICE_DIR + key + '.mp3?v=' + VOICE_VER); }
+
+function preloadClip(key) {
+  if (voiceBlobs[key] || voiceLoading[key] || !window.fetch) return;
+  voiceLoading[key] = true;
+  fetch(VOICE_DIR + key + '.mp3?v=' + VOICE_VER)
+    .then(r => { if (!r.ok) throw new Error('http ' + r.status); return r.blob(); })
+    .then(b => { voiceBlobs[key] = URL.createObjectURL(b); })
+    .catch(() => {})
+    .then(() => { voiceLoading[key] = false; });
+}
+
+// 今の時間設定で使う声を先に読み込む
+function preloadVoices() {
+  preloadClip('start-' + totalMinutes);
+  preloadClip('end-' + totalMinutes);
+  for (let m = 5; m < totalMinutes; m += 5) preloadClip('elapsed-' + m);
+}
+
+// 0.2秒の無音（タップの中で audio を一度鳴らして、後から鳴らせるようにするため）
+function silentWav() {
+  const rate = 8000, n = 1600;
+  const buf = new ArrayBuffer(44 + n * 2);
+  const v = new DataView(buf);
+  const w = (o, t) => { for (let i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); };
+  w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt ');
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true);
+  v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
+  return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+}
+
+function getNarrator() {
+  if (!narrator) {
+    narrator = new Audio();
+    narrator.preload = 'auto';
+    narrator.setAttribute('playsinline', '');
+  }
+  return narrator;
+}
+
+// スタートのタップの中で呼ぶ：無音を鳴らして audio の再生許可を取る
+function unlockNarrator() {
+  if (!voiceOn()) return;
+  try {
+    const a = getNarrator();
+    a.muted = false;
+    a.src = silentWav();
+    const p = a.play();
+    if (p && p.catch) p.catch(() => {});
+  } catch (e) {}
+}
+
+function stopNarrator() {
+  narrateId++;
+  if (narrator) { try { narrator.pause(); } catch (e) {} }
+}
+
+// key の音声ファイルを流し、終わったら onDone。だめなら端末の読み上げ声で text を話す
+function speak(text, onDone, key) {
+  if (!voiceOn()) { if (onDone) onDone(); return; }
+  if (!key) { speakSynth(text, onDone); return; }
+  const id = ++narrateId;
+  let called = false;
+  let started = false;
+  let guard = null;
+  const finish = () => {
+    if (called || id !== narrateId) return;
+    called = true; clearTimeout(guard);
+    if (onDone) onDone();
+  };
+  const fallback = () => {
+    if (called || id !== narrateId) return;
+    called = true; clearTimeout(guard);
+    try { narrator.pause(); } catch (e) {}
+    speakSynth(text, onDone);
+  };
+  const a = getNarrator();
+  a.onplaying = () => {
+    if (id !== narrateId) return;
+    started = true;
+    clearTimeout(guard);
+    const len = isFinite(a.duration) && a.duration > 0 ? a.duration * 1000 : 8000;
+    guard = setTimeout(finish, Math.min(15000, len + 2500));
+  };
+  a.onended = () => { if (id === narrateId) finish(); };
+  a.onerror = () => { if (id === narrateId && !started) fallback(); };
+  try {
+    a.muted = false;
+    a.src = clipUrl(key);
+    a.currentTime = 0;
+    const p = a.play();
+    if (p && p.catch) p.catch(() => { if (!started) fallback(); });
+  } catch (e) { fallback(); return; }
+  // 3秒たっても鳴り始めなければ、読み上げ声に切り替える
+  guard = setTimeout(() => { if (!started) fallback(); }, 3000);
 }
 
 // 新しく読み込んだ曲が動き出したら then を呼ぶ（最大5秒待つ）
@@ -1793,7 +1901,7 @@ function tick() {
     if (cosmos) cosmos.celebrate(3);
     if (!musicOn()) {
       // YouTube を使わない時は、元のタイマーと同じアナウンスだけ
-      speak(min + '分経過しました');
+      speak(min + '分経過しました', null, 'elapsed-' + min);
       showBanner('✅ ' + min + '分経過しました');
       return;
     }
@@ -1811,10 +1919,10 @@ function tick() {
       pauseThen(() => {
         if (running && switching) speak(min + '分経過しました', () => {
           if (running && switching) playTrack(pendingPos, true);
-        });
+        }, 'elapsed-' + min);
       });
     } else {
-      speak(min + '分経過しました', toNext);
+      speak(min + '分経過しました', toNext, 'elapsed-' + min);
     }
   }
 }
@@ -1865,14 +1973,16 @@ function startTimer() {
   if (music && voiceOn()) {
     // このタップの中で、声と1曲目の再生許可を取っておく。
     // 1曲目が音なしで動き出して止まってから「頑張りましょう」を言う
+    unlockNarrator();
     unlockSpeech();
     primePlayer(() => {
       if (!running || !switching) return;
-      speak(startText, afterStartVoice);
+      speak(startText, afterStartVoice, 'start-' + totalMinutes);
     });
   } else {
     // 声がオフの時は、このタップの中で1曲目をそのまま流す
-    speak(startText, afterStartVoice);
+    // （曲なし・声ありの時は、このタップの中で声を流す）
+    speak(startText, afterStartVoice, 'start-' + totalMinutes);
   }
 
   requestWakeLock();
@@ -1924,8 +2034,8 @@ function finishTimer() {
   startedAt = null;
   hideTapPlay();
   const endText = totalMinutes + '分、終了です！お疲れ様でした！';
-  if (playerReady && musicOn()) pauseThen(() => { if (finished) speak(endText); });
-  else speak(endText);
+  if (playerReady && musicOn()) pauseThen(() => { if (finished) speak(endText, null, 'end-' + totalMinutes); });
+  else speak(endText, null, 'end-' + totalMinutes);
   showBanner('🎉 ' + totalMinutes + '分終了！お疲れ様でした！', 'done');
   if (cosmos) cosmos.celebrate(7);
   document.getElementById('btnStart').style.display = 'none';
@@ -1948,6 +2058,7 @@ function resetTimer() {
   currentBlock = -1;
   trackPos = 0;
   window.speechSynthesis && window.speechSynthesis.cancel();
+  stopNarrator();
   if (playerReady) { try { player.stopVideo(); } catch (e) {} cueFirst(); }
   hideTapPlay();
   releaseWakeLock();
@@ -2337,6 +2448,7 @@ function updateOrbit(instant) {
   loadList();
   buildSegments();
   updateDisplay();
+  preloadVoices();
   document.getElementById('announceBanner').classList.add('visible');
 })();
 </script>
