@@ -496,6 +496,25 @@
     margin-top: 4px;
   }
   .save-status { font-size: 11px; color: var(--accent); }
+  .share-box {
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px dashed rgba(160, 180, 255, 0.25);
+  }
+  .share-box .btn { width: 100%; }
+  .share-help { font-size: 11px; color: var(--muted); margin-top: 6px; line-height: 1.6; }
+  .share-status { font-size: 12px; color: var(--accent); margin-top: 6px; min-height: 1em; }
+  .share-toast {
+    position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
+    z-index: 50; max-width: 90%;
+    padding: 10px 16px; border-radius: 12px;
+    background: rgba(20, 24, 60, 0.92); color: #f4f6ff;
+    border: 1px solid rgba(111, 227, 255, 0.5);
+    font-size: 13px; text-align: center;
+    box-shadow: 0 0 24px rgba(122, 92, 255, 0.35);
+    opacity: 0; pointer-events: none; transition: opacity 0.3s;
+  }
+  .share-toast.show { opacity: 1; }
   .btn-small {
     padding: 8px 14px;
     font-size: 12px;
@@ -903,6 +922,11 @@
       <span class="save-status" id="saveStatus"></span>
       <button class="btn btn-small" onclick="addRow()">＋ 曲を追加</button>
     </div>
+    <div class="share-box">
+      <button class="btn btn-sub" id="btnShare" onclick="shareList()">共有リンクを作る</button>
+      <div class="share-help">今入っている曲ごと送れるリンクを作ります。受け取った人は曲が入った状態で開けて、あとは自由に曲を足したり外したりできます（相手の変更はこちらには影響しません）。</div>
+      <div class="share-status" id="shareStatus"></div>
+    </div>
 
   </details>
 
@@ -912,6 +936,7 @@
     　画面はつけたままでお使いください。
   </div>
 </div>
+<div class="share-toast" id="shareToast"></div>
 
 <script>
 // ===== 設定 =====
@@ -1034,6 +1059,114 @@ function saveList() {
   updateListCount();
   if (!running) cueFirst();
 }
+
+// ===== 共有リンク（曲リストごと渡す） =====
+const SHARE_KEY = 'share';
+const SHARE_MAX = 100;
+
+function encodeShare(raws) {
+  const bytes = new TextEncoder().encode(JSON.stringify(raws));
+  let bin = '';
+  bytes.forEach(b => bin += String.fromCharCode(b));
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function decodeShare(code) {
+  try {
+    let b64 = code.replace(/-/g, '+').replace(/_/g, '/');
+    while (b64.length % 4) b64 += '=';
+    const bin = atob(b64);
+    const bytes = Uint8Array.from(bin, c => c.charCodeAt(0));
+    const arr = JSON.parse(new TextDecoder().decode(bytes));
+    if (!Array.isArray(arr)) return null;
+    return arr
+      .filter(x => typeof x === 'string' && x.length <= 500)
+      .slice(0, SHARE_MAX)
+      .filter(x => isPlayable(parseUrl(x)));
+  } catch (e) {
+    return null;
+  }
+}
+
+function shareCodeFromUrl() {
+  const h = (location.hash || '').replace(/^#/, '');
+  const m = h.match(new RegExp('(?:^|&)' + SHARE_KEY + '=([A-Za-z0-9_-]+)'));
+  return m ? m[1] : null;
+}
+
+function clearShareFromUrl() {
+  try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+}
+
+function showToast(msg) {
+  const el = document.getElementById('shareToast');
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(showToast.t);
+  showToast.t = setTimeout(() => el.classList.remove('show'), 3500);
+}
+
+// 共有リンクで開かれたら、その曲リストをこの端末に保存する
+// 戻り値: 読み込んだら true
+function applySharedList() {
+  const code = shareCodeFromUrl();
+  if (!code) return false;
+  const shared = decodeShare(code);
+  clearShareFromUrl();   // 再読み込みでくり返さないよう、アドレスから消す
+  if (!shared || !shared.length) {
+    showToast('共有リンクから曲を読み取れませんでした');
+    return false;
+  }
+  let mine = [];
+  try { mine = JSON.parse(localStorage.getItem(STORE_LIST) || '[]'); } catch (e) { mine = []; }
+  if (!Array.isArray(mine)) mine = [];
+  const minePlayable = mine.filter(x => typeof x === 'string' && isPlayable(parseUrl(x)));
+  if (JSON.stringify(minePlayable) === JSON.stringify(shared)) {
+    showToast('この曲リストはもう入っています');
+    return false;
+  }
+  if (minePlayable.length) {
+    const ok = confirm('共有された曲リスト（' + shared.length + '曲）を読み込みますか？\n\n今この端末に入っている曲リスト（' + minePlayable.length + '曲）は置き換わります。');
+    if (!ok) return false;
+  }
+  localStorage.setItem(STORE_LIST, JSON.stringify(shared));
+  showToast('共有された曲リスト（' + shared.length + '曲）を読み込みました');
+  return true;
+}
+
+async function shareList() {
+  const raws = tracks.map(t => t.raw).filter(r => r && isPlayable(parseUrl(r))).slice(0, SHARE_MAX);
+  const st = document.getElementById('shareStatus');
+  if (!raws.length) {
+    st.textContent = '先に曲（YouTubeのURL）を入れてください';
+    return;
+  }
+  const url = location.origin + location.pathname + '#' + SHARE_KEY + '=' + encodeShare(raws);
+  const title = '集中タイマー（' + raws.length + '曲入り）';
+  if (navigator.share) {
+    try {
+      await navigator.share({ title, text: title, url });
+      st.textContent = '共有しました（' + raws.length + '曲入り）';
+      return;
+    } catch (e) {
+      if (e && e.name === 'AbortError') { st.textContent = ''; return; }
+      // 共有シートが使えない時はコピーに切り替える
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    st.textContent = 'リンクをコピーしました（' + raws.length + '曲入り）。LINEやメールに貼り付けて送れます';
+  } catch (e) {
+    window.prompt('このリンクをコピーして送ってください', url);
+  }
+}
+
+window.addEventListener('hashchange', () => {
+  if (!shareCodeFromUrl()) return;
+  if (running) { clearShareFromUrl(); showToast('タイマーを止めてから共有リンクを開いてください'); return; }
+  if (applySharedList()) { loadList(); cueFirst(); }
+});
 
 // ===== 曲リストの表示 =====
 function rowStatus(t, i) {
@@ -2200,6 +2333,7 @@ function updateOrbit(instant) {
 
   if (isIOSSafari()) document.getElementById('browserTip').classList.add('show');
 
+  applySharedList();
   loadList();
   buildSegments();
   updateDisplay();
