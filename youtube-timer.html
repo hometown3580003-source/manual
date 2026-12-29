@@ -562,6 +562,24 @@
     50% { opacity: 0.3; }
   }
   .flashing { animation: flash 0.5s ease 3; }
+  /* ===== タイマー動作中：経過時間と再生中の曲を1画面に収める ===== */
+  /* 並べ替えは CSS の order だけで行う（YouTube の枠を動かすと読み込み直しになるため） */
+  body.in-session { padding: 12px 12px 24px; }
+  body.in-session .container { display: flex; flex-direction: column; }
+  body.in-session .container > * { order: 10; }
+  body.in-session .header,
+  body.in-session .time-select { display: none; }
+  body.in-session .timer-display { order: 1; padding: 14px 16px 12px; margin-bottom: 8px; }
+  body.in-session .elapsed-label { margin-bottom: 4px; }
+  body.in-session .time-big { font-size: 60px; }
+  body.in-session .total-label { margin-top: 4px; }
+  body.in-session .next-label { margin-top: 2px; }
+  body.in-session .segments { margin-top: 10px; }
+  body.in-session .announce-banner { order: 2; margin-bottom: 8px; padding: 6px 12px; min-height: 34px; font-size: 14px; }
+  body.in-session .now-playing { order: 3; padding: 10px 12px; margin-bottom: 8px; }
+  body.in-session .np-title { margin-bottom: 6px; }
+  body.in-session .controls { order: 4; margin-bottom: 12px; }
+  body.in-session .controls .btn { padding: 11px; }
 </style>
 </head>
 <body>
@@ -1475,6 +1493,10 @@ function startTimer() {
   running = true;
   finished = false;
 
+  // 経過時間と再生中の曲が1画面に収まる並びにして、いちばん上へ
+  document.body.classList.add('in-session');
+  window.scrollTo(0, 0);
+
   document.getElementById('btnStart').style.display = 'none';
   document.getElementById('btnPause').style.display = '';
   document.getElementById('btnReset').style.display = '';
@@ -1588,6 +1610,7 @@ function resetTimer() {
   hideTapPlay();
   releaseWakeLock();
 
+  document.body.classList.remove('in-session');
   document.getElementById('btnStart').style.display = '';
   document.getElementById('btnStart').textContent = 'スタート';
   document.getElementById('btnStart').onclick = startTimer;
