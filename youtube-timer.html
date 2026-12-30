@@ -1999,9 +1999,11 @@ function waitForPlaying(then) {
 
 // 曲を止め、止まったのを確かめてから fn を呼ぶ
 // （曲の音が残っているうちに話し始めると、iPhone では声が出ないことがあるため）
-function pauseThen(fn) {
+// stop が true の時は、一時停止ではなく曲を止めて手放す（次の曲に替える時・終了時）。
+// 音なしで始めた曲の後は、一時停止だけだと声が無音になるため
+function pauseThen(fn, stop) {
   if (!playerReady) { fn(); return; }
-  try { player.pauseVideo(); } catch (e) {}
+  try { if (stop) { player.mute(); player.stopVideo(); } else player.pauseVideo(); } catch (e) {}
   const t0 = Date.now();
   const check = () => {
     let st = null;
@@ -2074,7 +2076,7 @@ function tick() {
         if (running && switching) speak(min + '分経過しました', () => {
           if (running && switching) playTrack(pendingPos, true);
         }, 'elapsed-' + min);
-      });
+      }, true);
     } else {
       speak(min + '分経過しました', toNext, 'elapsed-' + min);
     }
@@ -2190,7 +2192,7 @@ function finishTimer() {
   startedAt = null;
   hideTapPlay();
   const endText = totalMinutes + '分、終了です！お疲れ様でした！';
-  if (playerReady && musicOn()) pauseThen(() => { if (finished) speak(endText, null, 'end-' + totalMinutes); });
+  if (playerReady && musicOn()) pauseThen(() => { if (finished) speak(endText, () => { try { player.unMute(); } catch (e) {} }, 'end-' + totalMinutes); }, true);
   else speak(endText, null, 'end-' + totalMinutes);
   showBanner('🎉 ' + totalMinutes + '分終了！お疲れ様でした！', 'done');
   if (cosmos) cosmos.celebrate(7);
