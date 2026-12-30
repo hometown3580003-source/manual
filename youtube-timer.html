@@ -1796,14 +1796,13 @@ function unlockWebAudio() {
   const c = getCtx();
   if (!c) return;
   try {
-    if (c.resume) c.resume();
+    if (c.resume) Promise.resolve(c.resume()).then(() => vlog('webaudio: ' + c.state), () => vlog('webaudio resume NG'));
     const b = c.createBuffer(1, 1, 22050);
     const src = c.createBufferSource();
     src.buffer = b;
     src.connect(c.destination);
     src.start(0);
   } catch (e) {}
-  vlog('webaudio unlock: ' + c.state);
 }
 // key の声を Web Audio で鳴らす。鳴り始めたら onStart(長さms)、終わったら onEnd。鳴らせなければ onFail
 function playWebAudio(key, onStart, onEnd, onFail) {
