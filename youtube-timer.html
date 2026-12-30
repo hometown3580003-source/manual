@@ -1431,6 +1431,52 @@ function cueFirst() {
 // 指定の曲（tracks の番号）を再生。空欄・読めない欄は飛ばす
 // viaMute が true の時は、音なしで流し始めてから音を出す
 // （iPhone の YouTube は、タップなしでも音なしなら再生させてくれるため）
+// 状態が want になるまで待つ（最大 ms）。cond があればそれも満たすまで
+function waitState(want, ms, done, cond) {
+  const t0 = Date.now();
+  const check = () => {
+    let st = null;
+    try { st = player.getPlayerState(); } catch (e) {}
+    if (st === want && (!cond || cond())) { done(true); return; }
+    if (Date.now() - t0 > ms) { done(false); return; }
+    setTimeout(check, 150);
+  };
+  setTimeout(check, 150);
+}
+
+// 5分ごとの切り替え（声の後）。
+// iPhone では「音なしで次の曲を始めて後から音を出す」と、その後ページの声が全部出なくなる。
+// そこで、まず今の曲を音ありのまま続きから再開し（同じ曲ならタップなしで鳴らせる）、
+// 鳴っている最中に次の曲へつなぎ替える。曲が1本だけの時は、続きから再開するだけ。
+// つなぎ替えが止められた時だけ、今までの「音なしで始めて音を出す」に戻す（曲は止めない）。
+function switchToNext(pos) {
+  const single = playableTracks().length <= 1;
+  try { player.unMute(); player.playVideo(); } catch (e) {}
+  if (single) {
+    switching = false;
+    vlog('switch: 1曲なので続きから再開');
+    hideTapPlay(); watchForStuck(); paintAllRows();
+    return;
+  }
+  waitState(YT.PlayerState.PLAYING, 3000, (ok) => {
+    vlog('switch: 今の曲を再開 ' + (ok ? 'OK' : 'NG'));
+    if (!running || !switching) return;
+    if (!ok) { playTrack(pos, true); return; }
+    playTrack(pos, false);   // 音ありのまま次の曲を読み込む
+    const t = tracks[trackPos];
+    setTimeout(() => waitState(YT.PlayerState.PLAYING, 4000, (ok2) => {
+      if (!running) return;
+      if (ok2) { vlog('switch: 音ありでつなぎ替え OK'); return; }
+      vlog('switch: つなぎ替え NG → 音なし開始に戻す');
+      try { player.mute(); player.playVideo(); } catch (e) {}
+      waitForPlaying(() => { try { player.unMute(); } catch (e) {} vlog('yt unmute'); });
+    }, () => {
+      if (!t || t.type !== 'video') return true;
+      try { return player.getVideoData().video_id === t.id; } catch (e) { return true; }
+    }), 1000);
+  });
+}
+
 function playTrack(pos, viaMute) {
   switching = false;
   currentRemoved = false;
@@ -2074,9 +2120,9 @@ function tick() {
       // 動き出してから音を出す（止めた後に音ありで流すとタップを求められるため）
       pauseThen(() => {
         if (running && switching) speak(min + '分経過しました', () => {
-          if (running && switching) playTrack(pendingPos, true);
+          if (running && switching) switchToNext(pendingPos);
         }, 'elapsed-' + min);
-      }, true);
+      });
     } else {
       speak(min + '分経過しました', toNext, 'elapsed-' + min);
     }
@@ -2192,7 +2238,7 @@ function finishTimer() {
   startedAt = null;
   hideTapPlay();
   const endText = totalMinutes + '分、終了です！お疲れ様でした！';
-  if (playerReady && musicOn()) pauseThen(() => { if (finished) speak(endText, () => { try { player.unMute(); } catch (e) {} }, 'end-' + totalMinutes); }, true);
+  if (playerReady && musicOn()) pauseThen(() => { if (finished) speak(endText, null, 'end-' + totalMinutes); });
   else speak(endText, null, 'end-' + totalMinutes);
   showBanner('🎉 ' + totalMinutes + '分終了！お疲れ様でした！', 'done');
   if (cosmos) cosmos.celebrate(7);
