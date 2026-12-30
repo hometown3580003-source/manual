@@ -1792,6 +1792,8 @@ function decodeClip(key, blob) {
 }
 // スタートのタップの中で呼ぶ：Web Audio を動かしておく
 function unlockWebAudio() {
+  forcePlaybackSession();
+  vlog('session: ' + sessionInfo());
   if (!voiceOn()) return;
   const c = getCtx();
   if (!c) return;
@@ -1850,6 +1852,23 @@ function vlog(msg) {
     document.body.appendChild(box);
   }
   box.textContent = voiceLog.join('\n');
+}
+
+// iPhone は、ページで鳴っている曲が「音なし」で始まったものだけになると、
+// ページの音をマナーモード（消音）で消える扱い（ambient）に切り替えることがある。
+// そうなると声は「鳴っている」のに聞こえない。音楽アプリと同じ扱い（playback）に固定する。
+function forcePlaybackSession() {
+  try {
+    if (navigator.audioSession && navigator.audioSession.type !== 'playback') {
+      navigator.audioSession.type = 'playback';
+    }
+  } catch (e) {}
+}
+function sessionInfo() {
+  try {
+    const s = navigator.audioSession;
+    return s ? (s.type + '/' + s.state) : 'no-session-api';
+  } catch (e) { return 'session?'; }
 }
 
 function getNarrator() {
@@ -1918,10 +1937,11 @@ function speak(text, onDone, key) {
     }, () => { if (id === narrateId) finish(); }, toSynth);
   };
   // 1番目：audio 要素（今までの方法）
+  forcePlaybackSession();
   const a = getNarrator();
   a.onplaying = () => {
     if (id !== narrateId || stage !== 'audio' || started) return;
-    vlog(key + ': audio OK');
+    vlog(key + ': audio OK ' + sessionInfo());
     startedFor(isFinite(a.duration) && a.duration > 0 ? a.duration * 1000 : 8000);
   };
   a.onended = () => { if (id === narrateId && stage === 'audio') finish(); };
@@ -2577,6 +2597,7 @@ function applyUrlMinutes() {
 
   if (isIOSSafari()) document.getElementById('browserTip').classList.add('show');
 
+  forcePlaybackSession();
   applySharedList();
   loadList();
   buildSegments();
