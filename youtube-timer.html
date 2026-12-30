@@ -1447,7 +1447,7 @@ function playTrack(pos, viaMute) {
   if (viaMute) {
     try { player.mute(); } catch (e) {}
     loadEntry(t);
-    waitForPlaying(() => { try { player.unMute(); } catch (e) {} });
+    waitForPlaying(() => { try { player.unMute(); } catch (e) {} vlog('yt unmute'); });
   } else {
     try { player.unMute(); } catch (e) {}
     loadEntry(t);
@@ -1502,6 +1502,10 @@ function loadEntry(t) {
 
 function onPlayerState(e) {
   const S = YT.PlayerState;
+  if (DEBUG_VOICE) {
+    let m = ''; try { m = player.isMuted() ? ' muted' : ''; } catch (err) {}
+    vlog('yt ' + ({'-1': 'unstarted', 0: 'ended', 1: 'playing', 2: 'paused', 3: 'buffering', 5: 'cued'}[e.data] || e.data) + m);
+  }
   if (priming && e.data === S.PLAYING) {
     // 再生の許可が取れた。止めてからアナウンスへ
     endPrime(true);
@@ -1776,6 +1780,7 @@ function silentWav() {
 // 声のファイルをあらかじめ音のデータにしておく。
 let actx = null;
 const voiceBufs = {};   // key -> AudioBuffer
+let curSrc = null;      // 今鳴っている Web Audio の声
 function getCtx() {
   if (actx) return actx;
   const C = window.AudioContext || window.webkitAudioContext;
@@ -1817,6 +1822,8 @@ function playWebAudio(key, onStart, onEnd, onFail) {
       src.buffer = buf;
       src.connect(c.destination);
       src.onended = onEnd;
+      try { if (curSrc) curSrc.stop(); } catch (e) {}
+      curSrc = src;
       src.start(0);
       onStart(buf.duration * 1000);
     } catch (e) { onFail('start error'); }
@@ -1834,13 +1841,13 @@ function playWebAudio(key, onStart, onEnd, onFail) {
 }
 
 // 声がどの方法で鳴ったかの記録（?debug=1 で画面の下に出る）
-const DEBUG_VOICE = /[?&]debug=1/.test(location.search);
+const DEBUG_VOICE = /[?&](debug|fast)=1/.test(location.search);
 const voiceLog = [];
 function vlog(msg) {
   const d = new Date();
   const line = String(d.getMinutes()).padStart(2, '0') + ':' + String(d.getSeconds()).padStart(2, '0') + ' ' + msg;
   voiceLog.push(line);
-  if (voiceLog.length > 14) voiceLog.shift();
+  if (voiceLog.length > 22) voiceLog.shift();
   if (!DEBUG_VOICE) return;
   let box = document.getElementById('voiceDebug');
   if (!box) {
@@ -1895,66 +1902,83 @@ function unlockNarrator() {
 function stopNarrator() {
   narrateId++;
   if (narrator) { try { narrator.pause(); } catch (e) {} }
+  try { if (curSrc) curSrc.stop(); } catch (e) {}
+  curSrc = null;
 }
 
 // key の音声ファイルを流し、終わったら onDone。だめなら端末の読み上げ声で text を話す
 function speak(text, onDone, key) {
   if (!voiceOn()) { if (onDone) onDone(); return; }
   if (!key) { speakSynth(text, onDone); return; }
+  forcePlaybackSession();
   const id = ++narrateId;
   let called = false;
-  let started = false;
-  let stage = 'audio';
   let guard = null;
+  const alive = () => !called && id === narrateId;
   const finish = () => {
-    if (called || id !== narrateId) return;
+    if (!alive()) return;
     called = true; clearTimeout(guard);
     if (onDone) onDone();
   };
-  const startedFor = (ms) => {
-    started = true;
-    clearTimeout(guard);
-    guard = setTimeout(finish, Math.min(15000, ms + 2500));
-  };
+  const finishAfter = (ms) => { clearTimeout(guard); guard = setTimeout(finish, Math.min(15000, ms + 2500)); };
+  let ytState = '?';
+  try { ytState = String(player.getPlayerState()) + (player.isMuted() ? 'm' : ''); } catch (e) {}
+  vlog(key + ': yt=' + ytState + ' ctx=' + (actx ? actx.state : 'none'));
+
   // 最後の手段：端末の読み上げ声
   const toSynth = (why) => {
-    if (called || id !== narrateId) return;
+    if (!alive()) return;
     called = true; clearTimeout(guard);
-    vlog(key + ': webaudio NG (' + why + ') → 読み上げ声');
+    vlog(key + ': audio NG (' + why + ') → 読み上げ声');
     speakSynth(text, onDone);
   };
-  // 2番目：Web Audio
-  const toWebAudio = (why) => {
-    if (called || id !== narrateId || stage !== 'audio') return;
-    stage = 'webaudio';
-    clearTimeout(guard);
-    try { narrator.pause(); } catch (e) {}
-    vlog(key + ': audio NG (' + why + ') → webaudio');
+
+  // 2番目：audio 要素。鳴り始めたかを再生位置でも確かめる
+  const tryAudioEl = () => {
+    if (!alive()) return;
+    const a = getNarrator();
+    let started = false;
+    a.onplaying = null;
+    a.onended = () => { if (alive() && started) finish(); };
+    a.onerror = () => { if (alive() && !started) toSynth('error'); };
+    try {
+      a.muted = false;
+      a.src = clipUrl(key);
+      a.currentTime = 0;
+      const p = a.play();
+      if (p && p.catch) p.catch((e) => { if (!started) toSynth((e && e.name) || 'rejected'); });
+    } catch (e) { toSynth('throw'); return; }
+    // 0.8秒後に、本当に再生位置が進んでいるか見る
+    const check = (n) => {
+      if (!alive() || started) return;
+      if (!a.paused && a.currentTime > 0.15) {
+        started = true;
+        vlog(key + ': audio OK t=' + a.currentTime.toFixed(2));
+        finishAfter((isFinite(a.duration) && a.duration > 0 ? a.duration - a.currentTime : 6) * 1000);
+      } else if (n < 4) {
+        setTimeout(() => check(n + 1), 400);
+      } else {
+        try { a.pause(); } catch (e) {}
+        toSynth('not moving p=' + a.paused + ' t=' + a.currentTime.toFixed(2));
+      }
+    };
+    setTimeout(() => check(0), 800);
+  };
+
+  // 1番目：Web Audio（スタートのタップで動かしてある）
+  if (actx && voiceBufs[key]) {
     playWebAudio(key, (ms) => {
-      if (called || id !== narrateId) return;
-      vlog(key + ': webaudio OK');
-      startedFor(ms);
-    }, () => { if (id === narrateId) finish(); }, toSynth);
-  };
-  // 1番目：audio 要素（今までの方法）
-  forcePlaybackSession();
-  const a = getNarrator();
-  a.onplaying = () => {
-    if (id !== narrateId || stage !== 'audio' || started) return;
-    vlog(key + ': audio OK ' + sessionInfo());
-    startedFor(isFinite(a.duration) && a.duration > 0 ? a.duration * 1000 : 8000);
-  };
-  a.onended = () => { if (id === narrateId && stage === 'audio') finish(); };
-  a.onerror = () => { if (id === narrateId && !started) toWebAudio('error'); };
-  try {
-    a.muted = false;
-    a.src = clipUrl(key);
-    a.currentTime = 0;
-    const p = a.play();
-    if (p && p.catch) p.catch((e) => { if (!started) toWebAudio((e && e.name) || 'rejected'); });
-  } catch (e) { toWebAudio('throw'); return; }
-  // 1.5秒たっても鳴り始めなければ、Web Audio に切り替える
-  guard = setTimeout(() => { if (!started) toWebAudio('timeout'); }, 1500);
+      if (!alive()) return;
+      vlog(key + ': webaudio OK ctx=' + actx.state);
+      finishAfter(ms);
+    }, () => { if (alive()) finish(); }, (why) => {
+      vlog(key + ': webaudio NG (' + why + ')');
+      tryAudioEl();
+    });
+  } else {
+    vlog(key + ': webaudio skip (' + (actx ? 'no buffer' : 'no ctx') + ')');
+    tryAudioEl();
+  }
 }
 
 // 新しく読み込んだ曲が動き出したら then を呼ぶ（最大5秒待つ）
@@ -2005,9 +2029,11 @@ function showBanner(text, kind) {
 }
 
 // ===== 時間の進行（時計の時刻で計算するので、裏に回っても正確） =====
+// ?fast=1 の時は10倍速（15分が1分半、5分ごとが30秒ごと）。声の確認を短時間でするため
+const TIME_SCALE = /[?&]fast=1/.test(location.search) ? 10 : 1;
 function currentElapsedSec() {
   const ms = accumulatedMs + (startedAt ? Date.now() - startedAt : 0);
-  return Math.floor(ms / 1000);
+  return Math.floor(ms * TIME_SCALE / 1000);
 }
 
 function tick() {
