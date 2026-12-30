@@ -1445,38 +1445,17 @@ function waitState(want, ms, done, cond) {
 }
 
 // 5分ごとの切り替え（声の後）。
-// iPhone では「音なしで次の曲を始めて後から音を出す」と、その後ページの声が全部出なくなる。
-// そこで、まず今の曲を音ありのまま続きから再開し（同じ曲ならタップなしで鳴らせる）、
-// 鳴っている最中に次の曲へつなぎ替える。曲が1本だけの時は、続きから再開するだけ。
-// つなぎ替えが止められた時だけ、今までの「音なしで始めて音を出す」に戻す（曲は止めない）。
-// ?one=1 の時は、曲リストの1曲目だけを流し続ける（声が毎回出るかの確認用）
+// 次の曲は音なしで読み込み、動き出したら音を出す（止めた後に音ありで始めるとタップを求められるため）。
+// ?one=1、または曲が1本だけの時は、同じ曲を続きから再開する。
 const ONE_TRACK = /[?&]one=1/.test(location.search);
 function switchToNext(pos) {
-  const single = ONE_TRACK || playableTracks().length <= 1;
-  try { player.unMute(); player.playVideo(); } catch (e) {}
-  if (single) {
+  if (ONE_TRACK || playableTracks().length <= 1) {
+    try { player.unMute(); player.playVideo(); } catch (e) {}
     switching = false;
-    vlog('switch: 1曲なので続きから再開');
     hideTapPlay(); watchForStuck(); paintAllRows();
     return;
   }
-  waitState(YT.PlayerState.PLAYING, 3000, (ok) => {
-    vlog('switch: 今の曲を再開 ' + (ok ? 'OK' : 'NG'));
-    if (!running || !switching) return;
-    if (!ok) { playTrack(pos, true); return; }
-    playTrack(pos, false);   // 音ありのまま次の曲を読み込む
-    const t = tracks[trackPos];
-    setTimeout(() => waitState(YT.PlayerState.PLAYING, 4000, (ok2) => {
-      if (!running) return;
-      if (ok2) { vlog('switch: 音ありでつなぎ替え OK'); return; }
-      vlog('switch: つなぎ替え NG → 音なし開始に戻す');
-      try { player.mute(); player.playVideo(); } catch (e) {}
-      waitForPlaying(() => { try { player.unMute(); } catch (e) {} vlog('yt unmute'); });
-    }, () => {
-      if (!t || t.type !== 'video') return true;
-      try { return player.getVideoData().video_id === t.id; } catch (e) { return true; }
-    }), 1000);
-  });
+  playTrack(pos, true);
 }
 
 function playTrack(pos, viaMute) {
