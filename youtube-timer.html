@@ -1449,8 +1449,10 @@ function waitState(want, ms, done, cond) {
 // そこで、まず今の曲を音ありのまま続きから再開し（同じ曲ならタップなしで鳴らせる）、
 // 鳴っている最中に次の曲へつなぎ替える。曲が1本だけの時は、続きから再開するだけ。
 // つなぎ替えが止められた時だけ、今までの「音なしで始めて音を出す」に戻す（曲は止めない）。
+// ?one=1 の時は、曲リストの1曲目だけを流し続ける（声が毎回出るかの確認用）
+const ONE_TRACK = /[?&]one=1/.test(location.search);
 function switchToNext(pos) {
-  const single = playableTracks().length <= 1;
+  const single = ONE_TRACK || playableTracks().length <= 1;
   try { player.unMute(); player.playVideo(); } catch (e) {}
   if (single) {
     switching = false;
