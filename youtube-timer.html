@@ -1329,13 +1329,12 @@ function fetchMeta(t) {
         // YouTube Music の自動チャンネルは「〇〇 - Topic」となるので、名前だけにする
         const author = String(d.author_name || '').replace(/\s*-\s*(Topic|トピック)$/i, '');
         saveMeta(key, String(d.title), author);
-        paintAllRows();
       } else {
         metaTried[key] = true;
       }
     })
     .catch(() => { metaTried[key] = true; })
-    .then(() => { delete metaPending[key]; });
+    .then(() => { delete metaPending[key]; paintAllRows(); });
 }
 
 function fetchAllMeta() {
