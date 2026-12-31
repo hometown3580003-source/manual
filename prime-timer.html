@@ -1844,7 +1844,7 @@ function updateDisplay() {
     if (remainTotal <= remainBlock) {
       next.textContent = '終了まで ' + pad(Math.floor(remainTotal / 60)) + ':' + pad(remainTotal % 60);
     } else {
-      next.textContent = '♪ 次の曲まで ' + pad(Math.floor(remainBlock / 60)) + ':' + pad(remainBlock % 60);
+      next.textContent = (musicOn() ? '♪ 次の曲まで ' : '次の区切りまで ') + pad(Math.floor(remainBlock / 60)) + ':' + pad(remainBlock % 60);
     }
   } else {
     next.textContent = '';
@@ -2859,7 +2859,7 @@ var primeView = (function () {
       const [px, py] = pos(p.n);
       ctx.strokeStyle = (isTwin(p.n) ? 'rgba(255,214,120,' : 'rgba(160,235,255,') + (0.9 * (1 - k)).toFixed(3) + ')';
       ctx.lineWidth = 1.2;
-      ctx.beginPath(); ctx.arc(px, py, core + k * unit * 3.2, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(px, py, core + k * Math.min(unit * 3.2, 14), 0, Math.PI * 2); ctx.stroke();
     }
     // 今の数の位置（彗星の頭）
     if (shown > 0) {
