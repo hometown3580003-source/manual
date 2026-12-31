@@ -2792,14 +2792,15 @@ var primeView = (function () {
   function dot(x, n, kind) {
     const [px, py] = pos(n);
     if (kind === 'ghost') {
-      x.fillStyle = isP[n] ? 'rgba(170,190,255,0.30)' : 'rgba(150,165,230,0.10)';
-      const r = isP[n] ? core * 0.75 : core * 0.45;
-      x.fillRect(px - r, py - r, r * 2, r * 2);
+      // これから出会う素数の地図（素数だけをうっすら）
+      if (!isP[n]) return;
+      x.fillStyle = isTwin(n) ? 'rgba(255,214,140,0.30)' : 'rgba(170,190,255,0.32)';
+      x.beginPath(); x.arc(px, py, core * 0.7, 0, Math.PI * 2); x.fill();
       return;
     }
     if (!isP[n]) {
-      x.fillStyle = 'rgba(140,160,240,0.42)';
-      const r = core * 0.5;
+      x.fillStyle = 'rgba(140,160,240,0.22)';
+      const r = core * 0.42;
       x.fillRect(px - r, py - r, r * 2, r * 2);
       return;
     }
