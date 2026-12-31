@@ -789,6 +789,23 @@
   body.in-session .controls { order: 4; margin-bottom: 12px; }
   body.in-session .controls .btn { padding: 11px; }
 
+  /* ===== このタイマーについて・著作権表示 ===== */
+  .about-box { text-align: center; margin: 18px 0 6px; }
+  .about-link {
+    display: inline-block; padding: 8px 16px; border-radius: 999px;
+    font-size: 12px; letter-spacing: 0.08em; text-decoration: none;
+    color: var(--accent); border: 1px solid rgba(111, 227, 255, 0.45);
+    background: rgba(111, 227, 255, 0.05);
+  }
+  .about-link:active { background: rgba(111, 227, 255, 0.14); }
+  .copyright {
+    text-align: center; font-size: 10px; line-height: 1.6;
+    letter-spacing: 0.04em; color: rgba(154, 163, 199, 0.75);
+    margin: 10px 0 4px;
+  }
+  /* 動作中は紹介PDFへのリンクを隠す（開くと別の画面に移って音楽が止まるため） */
+  body.in-session .about-box { display: none; }
+
   /* ===== 省電力の暗い画面（動作中、触らずに決めた時間がたつと出る） ===== */
   .dim-row { margin: -10px 0 16px 4px; }
   .dim-row select {
@@ -986,6 +1003,15 @@
     ※ 音量をONにしてください。声が出ない時は、マナーモード（消音）を解除してください<br>
     ※ 画面をロックしたり別のアプリに切り替えると音楽が止まります。<br>
     　画面はつけたままでお使いください。
+  </div>
+
+  <!-- このタイマーについて（紹介PDF）と著作権表示 -->
+  <div class="about-box">
+    <a class="about-link" href="youtube-timer-guide.pdf?v=1" target="_blank" rel="noopener">📘 このタイマーについて（紹介PDF）</a>
+  </div>
+  <div class="copyright">
+    © 2026 Kinchan. All rights reserved.<br>
+    Copying, redistribution or resale is prohibited.
   </div>
 </div>
 <div class="share-toast" id="shareToast"></div>
