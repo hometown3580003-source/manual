@@ -788,6 +788,41 @@
   body.in-session .np-title { margin-bottom: 6px; }
   body.in-session .controls { order: 4; margin-bottom: 12px; }
   body.in-session .controls .btn { padding: 11px; }
+
+  /* ===== 省電力の暗い画面（動作中、触らずに決めた時間がたつと出る） ===== */
+  .dim-row { margin: -10px 0 16px 4px; }
+  .dim-row select {
+    background: rgba(4, 6, 18, 0.7); color: var(--text);
+    border: 1px solid var(--border); border-radius: 8px;
+    padding: 3px 6px; font-size: 12px;
+  }
+  .dim-screen {
+    position: fixed; inset: 0; z-index: 9000;
+    background: #000;
+    display: none;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+    user-select: none; -webkit-user-select: none;
+  }
+  .dim-screen.show { display: block; }
+  .dim-box {
+    position: absolute; left: 50%; top: 40%;
+    transform: translate(-50%, -50%);
+    text-align: center; white-space: nowrap;
+  }
+  .dim-time {
+    font-size: 34px; font-weight: 300; letter-spacing: 0.06em;
+    color: #4a4f63;
+    font-variant-numeric: tabular-nums;
+  }
+  .dim-sub { margin-top: 6px; font-size: 11px; color: #34384a; letter-spacing: 0.1em; }
+  /* 暗い間は、見えない背景の動き（星雲・星空・ぼかし）を止める。YouTube の枠には触れない */
+  body.dimmed .nebula { animation: none; display: none; }
+  body.dimmed #cosmos { display: none; }
+  body.dimmed .timer-display, body.dimmed .now-playing {
+    -webkit-backdrop-filter: none; backdrop-filter: none;
+  }
+  body.dimmed .orbit-planet { transition: none; }
 </style>
 </head>
 <body>
@@ -874,6 +909,16 @@
     <input type="checkbox" id="voiceToggle" checked onchange="saveOptions()">
     音声アナウンス（「頑張りましょう」「○分経過しました」）
   </label>
+  <label class="option-row dim-row">
+    画面を暗くする（電池の節約）：
+    <select id="dimSelect" onchange="onDimSelect()">
+      <option value="0">しない</option>
+      <option value="30">30秒さわらなければ</option>
+      <option value="60">1分さわらなければ</option>
+      <option value="180">3分さわらなければ</option>
+      <option value="300">5分さわらなければ</option>
+    </select>
+  </label>
 
   <!-- コントロール -->
   <div class="controls" id="controls">
@@ -944,6 +989,13 @@
   </div>
 </div>
 <div class="share-toast" id="shareToast"></div>
+<!-- 省電力の暗い画面：タップで元に戻る（音には一切さわらない） -->
+<div class="dim-screen" id="dimScreen" aria-hidden="true">
+  <div class="dim-box" id="dimBox">
+    <div class="dim-time" id="dimTime">--:--</div>
+    <div class="dim-sub" id="dimSub">タップで戻る</div>
+  </div>
+</div>
 
 <script>
 // ===== 設定 =====
@@ -1587,7 +1639,10 @@ function watchForStuck() {
     if (st !== YT.PlayerState.PLAYING && st !== YT.PlayerState.BUFFERING) showTapPlay();
   }, 6000);
 }
-function showTapPlay() { document.getElementById('tapPlay').classList.add('show'); }
+function showTapPlay() {
+  document.getElementById('tapPlay').classList.add('show');
+  if (dimmed) exitDim();   // 押してもらうために明るく戻す
+}
 function hideTapPlay() { document.getElementById('tapPlay').classList.remove('show'); }
 function tapToPlay() {
   hideTapPlay();
@@ -2069,6 +2124,7 @@ function tick() {
   if (!running) return;
   elapsed = Math.min(currentElapsedSec(), totalMinutes * 60);
   updateDisplay();
+  updateDimTime();
 
   if (elapsed >= totalMinutes * 60) {
     finishTimer();
@@ -2174,6 +2230,7 @@ function startTimer() {
   clearInterval(timer);
   timer = setInterval(tick, 500);
   updateDisplay();
+  armDim();
 }
 
 function pauseTimer() {
@@ -2189,6 +2246,7 @@ function pauseTimer() {
   document.getElementById('btnPause').onclick = resumeTimer;
   showBanner('⏸ 一時停止中');
   releaseWakeLock();
+  stopDim();
   paintAllRows();
 }
 
@@ -2207,6 +2265,7 @@ function resumeTimer() {
   clearInterval(timer);
   timer = setInterval(tick, 500);
   paintAllRows();
+  armDim();
 }
 
 function finishTimer() {
@@ -2226,6 +2285,7 @@ function finishTimer() {
   document.getElementById('btnStart').style.display = 'none';
   document.getElementById('btnPause').style.display = 'none';
   releaseWakeLock();
+  stopDim();   // 終わったら明るい画面に戻してお祝いを見せる
   updateDisplay();
   paintAllRows();
 }
@@ -2247,6 +2307,7 @@ function resetTimer() {
   if (playerReady) { try { player.stopVideo(); } catch (e) {} cueFirst(); }
   hideTapPlay();
   releaseWakeLock();
+  stopDim();
 
   document.body.classList.remove('in-session');
   document.getElementById('btnStart').style.display = '';
@@ -2330,7 +2391,7 @@ function openInChrome() {
 // ===== 宇宙の背景（星空・銀河・環のある惑星・流れ星） =====
 var cosmos = (function () {
   const cv = document.getElementById('cosmos');
-  if (!cv || !cv.getContext) return { setProgress() {}, celebrate() {} };
+  if (!cv || !cv.getContext) return { setProgress() {}, celebrate() {}, pause() {}, resume() {} };
   const ctx = cv.getContext('2d');
   const reduce = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   let W = 0, H = 0, dpr = 1;
@@ -2526,7 +2587,9 @@ var cosmos = (function () {
     }
   }
 
+  let paused = false;
   function frame(t) {
+    if (paused) return;                    // 暗い画面の間は描かない（resume で再開）
     requestAnimationFrame(frame);
     if (t - last < 33) return;            // 30コマ/秒で十分
     const dt = Math.min(100, last ? t - last : 33);
@@ -2543,6 +2606,13 @@ var cosmos = (function () {
   if (!reduce) requestAnimationFrame(frame);
 
   return {
+    pause() { paused = true; },
+    resume() {
+      if (!paused) return;
+      paused = false;
+      last = 0;
+      if (!reduce) requestAnimationFrame(frame);
+    },
     // 時間の経過に合わせて星雲の色をゆっくり変える（0〜1）
     setProgress(p) {
       document.documentElement.style.setProperty('--hue', Math.round(Math.max(0, Math.min(1, p)) * 110) + 'deg');
@@ -2588,6 +2658,7 @@ function layoutOrbit() {
 }
 
 function updateOrbit(instant) {
+  if (dimmed) return;   // 暗い間は見えないので動かさない
   const path = document.getElementById('orbitPath');
   if (!path || !path.getAttribute('d')) return;
   const p = Math.max(0, Math.min(1, elapsed / (totalMinutes * 60)));
@@ -2611,6 +2682,85 @@ function updateOrbit(instant) {
   const card = document.querySelector('.timer-display');
   if (card && 'ResizeObserver' in window) new ResizeObserver(() => layoutOrbit()).observe(card);
   else window.addEventListener('resize', layoutOrbit);
+})();
+
+// ===== 省電力の暗い画面 =====
+// 動作中にしばらく画面をさわらないと、真っ黒な画面＋小さな残り時間だけにする。
+// iPhone の有機ELは黒い部分の電気をほとんど使わないので、電池の減りが減る。
+// 暗い間は星空のアニメーションなど見えない動きを止める。
+// 声と曲（YouTube）には一切さわらない（音の流れは今まで通り）。
+const STORE_DIM = 'musicFocusTimer.dimSec';
+const DIM_DEFAULT = 60;
+let dimSec = DIM_DEFAULT;
+let dimTimer = null;
+var dimmed = false;   // var：ほかの関数が先に参照しても困らないように
+let dimMoveAt = 0;
+
+function onDimSelect() {
+  dimSec = parseInt(document.getElementById('dimSelect').value, 10) || 0;
+  localStorage.setItem(STORE_DIM, String(dimSec));
+  armDim();
+}
+function loadDimSetting() {
+  const v = parseInt(localStorage.getItem(STORE_DIM) || '', 10);
+  dimSec = [0, 30, 60, 180, 300].includes(v) ? v : DIM_DEFAULT;
+  document.getElementById('dimSelect').value = String(dimSec);
+}
+function dimAllowed() { return running && dimSec > 0; }
+// さわるたび・スタート・再開のたびに数え直す
+function armDim() {
+  clearTimeout(dimTimer);
+  dimTimer = null;
+  if (!dimAllowed() || dimmed) return;
+  dimTimer = setTimeout(enterDim, dimSec * 1000);
+}
+function enterDim() {
+  dimTimer = null;
+  if (!dimAllowed() || dimmed) return;
+  if (document.getElementById('tapPlay').classList.contains('show')) return; // 再生ボタンが出ている時は暗くしない
+  dimmed = true;
+  document.body.classList.add('dimmed');
+  if (cosmos && cosmos.pause) cosmos.pause();
+  dimMoveAt = 0;
+  updateDimTime();
+  document.getElementById('dimScreen').classList.add('show');
+}
+function exitDim() {
+  if (!dimmed) { armDim(); return; }
+  dimmed = false;
+  document.getElementById('dimScreen').classList.remove('show');
+  document.body.classList.remove('dimmed');
+  if (cosmos && cosmos.resume) cosmos.resume();
+  updateOrbit(true);
+  armDim();
+}
+function stopDim() {
+  clearTimeout(dimTimer);
+  dimTimer = null;
+  if (dimmed) exitDim();
+}
+// 暗い画面の残り時間（1分ごとに少し位置をずらして、同じ所が光り続けないように）
+function updateDimTime() {
+  if (!dimmed) return;
+  const remain = Math.max(0, totalMinutes * 60 - elapsed);
+  document.getElementById('dimTime').textContent = '残り ' + pad(Math.floor(remain / 60)) + ':' + pad(remain % 60);
+  const now = Date.now();
+  if (now - dimMoveAt > 60000) {
+    dimMoveAt = now;
+    const box = document.getElementById('dimBox');
+    box.style.left = (35 + Math.random() * 30).toFixed(1) + '%';
+    box.style.top = (25 + Math.random() * 40).toFixed(1) + '%';
+  }
+}
+(function setupDim() {
+  const scr = document.getElementById('dimScreen');
+  // 暗い画面へのタップは「戻る」だけ（下のボタンは押さない）。
+  // 指を離した時の click で戻す（押した瞬間に消すと、下のボタンが押されてしまうため）
+  scr.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); exitDim(); });
+  // ふつうの画面でさわった時は数え直し
+  ['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach(ev =>
+    document.addEventListener(ev, () => { if (!dimmed) armDim(); }, { passive: true, capture: true }));
+  window.addEventListener('scroll', () => { if (!dimmed) armDim(); }, { passive: true });
 })();
 
 // ===== URLで分数を指定（?min=15 など。Siriのショートカット用） =====
@@ -2652,6 +2802,7 @@ function applyUrlMinutes() {
 
   if (isIOSSafari()) document.getElementById('browserTip').classList.add('show');
 
+  loadDimSetting();
   forcePlaybackSession();
   applySharedList();
   loadList();
