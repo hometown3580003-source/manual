@@ -957,7 +957,7 @@
   <div class="header">
     <h1>Prime Cosmos · Focus Timer</h1>
     <div class="title-ja">素数の宇宙　集中タイマー</div>
-    <div class="tagline" id="tagline">1秒ごとに数が1つ進み、素数が星になって光ります</div>
+    <div class="tagline" id="tagline">1秒ごとに数が1つ進み、素数が星になって光ります<br>勉強中は画面が暗くなり、終わると見つけた素数で銀河ができあがります</div>
   </div>
   <div class="prime-ribbon" aria-hidden="true"><span>2 · 3 · 5 · 7 · 11 · 13 · 17 · 19 · 23 · 29 · 31 · 37 · 41 · 43 · 47 · 53 · 59 · 61 · 67 · 71 · 73 · 79 · 83 · 89 · 97 · 101 · 103 · 107 · 109 · 113 · 127 · 131 · 137 · 139 · 149 · 151 · 157 · 163 · 167 · 173 · 179 · 181 · 191 · 193 · 197 · 199 · </span><span>2 · 3 · 5 · 7 · 11 · 13 · 17 · 19 · 23 · 29 · 31 · 37 · 41 · 43 · 47 · 53 · 59 · 61 · 67 · 71 · 73 · 79 · 83 · 89 · 97 · 101 · 103 · 107 · 109 · 113 · 127 · 131 · 137 · 139 · 149 · 151 · 157 · 163 · 167 · 173 · 179 · 181 · 191 · 193 · 197 · 199 · </span></div>
 
@@ -1052,9 +1052,10 @@
     音声アナウンス（「頑張りましょう」「○分経過しました」）
   </label>
   <label class="option-row dim-row">
-    画面を暗くする（電池の節約）：
+    勉強中は画面を暗くする：
     <select id="dimSelect" onchange="onDimSelect()">
       <option value="0">しない</option>
+      <option value="10">10秒さわらなければ</option>
       <option value="30">30秒さわらなければ</option>
       <option value="60">1分さわらなければ</option>
       <option value="180">3分さわらなければ</option>
@@ -2529,13 +2530,29 @@ function finishTimer() {
   const totalSec = totalMinutes * 60;
   showBanner('🎉 ' + totalMinutes + '分終了！ 素数を' + primeView.pi(totalSec) + 'こ発見（いちばん大きいのは ' + primeView.largestUpTo(totalSec) + '）', 'done');
   if (cosmos) cosmos.celebrate(7);
-  primeView.celebrate();
   document.getElementById('btnStart').style.display = 'none';
   document.getElementById('btnPause').style.display = 'none';
   releaseWakeLock();
   stopDim();   // 終わったら明るい画面に戻してお祝いを見せる
   updateDisplay();
   paintAllRows();
+  playGalaxyReward();
+}
+
+// 終わった時のごほうび：この回に出会った素数で、銀河ができあがる様子を数秒で見せる
+function playGalaxyReward() {
+  const totalSec = totalMinutes * 60;
+  const line = document.getElementById('primeLine');
+  primeView.replay(totalSec, 7000, (n, done) => {
+    if (!finished || !line) return;
+    if (done) {
+      line.className = 'prime-line flash';
+      line.innerHTML = '✦ 銀河が完成！　見つけた素数 <b>' + primeView.pi(totalSec) + '</b>こ（いちばん大きいのは <b>' + primeView.largestUpTo(totalSec) + '</b>）';
+    } else {
+      line.className = 'prime-line';
+      line.innerHTML = '銀河ができていきます…　<b>' + n + '</b>　見つけた素数 <b>' + primeView.pi(n) + '</b>こ';
+    }
+  });
 }
 
 function resetTimer() {
@@ -2989,12 +3006,24 @@ var primeView = (function () {
     }
     ctx.restore();
   }
+  let replay = null;   // 終了時の「銀河ができあがる」再生 { t0, dur, target, cb }
+  function stepReplay(now) {
+    if (!replay) return;
+    const k = Math.min(1, (now - replay.t0) / replay.dur);
+    const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;   // ゆっくり始まり、ゆっくり終わる
+    const n = Math.round(replay.target * e);
+    if (n > shown) drawUpTo(n, true);
+    const r = replay;
+    if (k >= 1) { replay = null; party = now + 4200; }
+    if (r.cb) r.cb(shown, k >= 1);
+  }
   function frame(t) {
     if (paused) { looping = false; return; }
     requestAnimationFrame(frame);
     if (t - last < 33) return;
     const dt = Math.min(100, last ? t - last : 33);
     last = t;
+    stepReplay(performance.now());
     draw(dt);
   }
   function startLoop() {
@@ -3024,6 +3053,7 @@ var primeView = (function () {
   // 経過秒数 n まで光らせる（戻った時は描き直す）
   api.setN = function (n) {
     n = Math.max(0, Math.min(total, n | 0));
+    if (replay) { if (n !== 0) return; replay = null; }   // 再生中はタイマー側から描き変えない（リセットは止める）
     if (n === shown) return;
     if (n < shown) { pulses = []; shown = 0; if (lit) { [lit, lctx] = layer(); } drawUpTo(n, false); }
     else drawUpTo(n, n - shown < 30);
@@ -3032,6 +3062,20 @@ var primeView = (function () {
   api.pause = function () { paused = true; };
   api.resume = function () { if (!paused) return; paused = false; startLoop(); };
   api.celebrate = function () { party = performance.now() + 4200; if (reduce) draw(0); };
+  // 0 から target までを dur ミリ秒で光らせ直す。cb(今の数, 終わったか)
+  api.replay = function (target, dur, cb) {
+    target = Math.max(0, Math.min(total, target | 0));
+    pulses = []; shown = 0;
+    if (lit) { [lit, lctx] = layer(); }
+    if (reduce || !lctx || paused) {
+      drawUpTo(target, false); party = performance.now() + 4200;
+      if (reduce) draw(0);
+      if (cb) cb(shown, true);
+      return;
+    }
+    replay = { t0: performance.now(), dur: dur || 7000, target: target, cb: cb };
+    startLoop();
+  };
   return api;
 })();
 
@@ -3127,7 +3171,7 @@ function updateOrbit(instant) {
 // 暗い間は星空のアニメーションなど見えない動きを止める。
 // 声と曲（YouTube）には一切さわらない（音の流れは今まで通り）。
 const STORE_DIM = 'primeTimer.dimSec';
-const DIM_DEFAULT = 60;
+const DIM_DEFAULT = 10;   // 勉強中に画面を見てしまわないよう、スタート後すぐ暗くする
 let dimSec = DIM_DEFAULT;
 let dimTimer = null;
 var dimmed = false;   // var：ほかの関数が先に参照しても困らないように
@@ -3140,7 +3184,7 @@ function onDimSelect() {
 }
 function loadDimSetting() {
   const v = parseInt(localStorage.getItem(STORE_DIM) || '', 10);
-  dimSec = [0, 30, 60, 180, 300].includes(v) ? v : DIM_DEFAULT;
+  dimSec = [0, 10, 30, 60, 180, 300].includes(v) ? v : DIM_DEFAULT;
   document.getElementById('dimSelect').value = String(dimSec);
 }
 function dimAllowed() { return running && dimSec > 0; }
