@@ -1312,7 +1312,7 @@ function decodeShare(code) {
   }
 }
 
-// 共有リンクの形: #m + 英数字だけのコード（LINEは「=」や「/」でリンクを切るので、記号を使わない）
+// 共有リンクの形: ふだんは #y + 短い英数字（曲のIDだけ）。短くできない時は #m + 英数字
 // 前の形 #s/コード と #share=コード も読めるように残す
 const B62 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
 
@@ -1351,14 +1351,66 @@ function decodeShare62(code) {
   }
 }
 
-// 戻り値: { code, v62 } か null
+// ===== 短い共有リンク（#y + 英数字）=====
+// 曲のIDだけを詰めて英数字に直す。LINEは長いリンクや記号で途中から切るので、短く・記号なしにする
+const Y_ALPHA = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.~';  // 66字
+
+function toShortItem(raw) {
+  const t = parseUrl(raw);
+  if (t.type === 'video') return t.id + (t.start ? '~' + t.start : '');
+  if (t.type === 'playlist' && /^[A-Za-z0-9_-]+$/.test(t.list)) return '~p' + t.list;
+  return null;
+}
+
+function fromShortItem(it) {
+  let m = it.match(/^~p([A-Za-z0-9_-]+)$/);
+  if (m) return 'https://www.youtube.com/playlist?list=' + m[1];
+  m = it.match(/^([A-Za-z0-9_-]{11})(?:~(\d+))?$/);
+  if (!m) return null;
+  return 'https://www.youtube.com/watch?v=' + m[1] + (m[2] ? '&t=' + m[2] + 's' : '');
+}
+
+// 短くできない曲があれば null（その時は長い形を使う）
+function encodeShortShare(raws) {
+  const items = raws.map(toShortItem);
+  if (items.some(x => !x)) return null;
+  const str = items.join('.');
+  let n = 1n;
+  for (const ch of str) n = n * 66n + BigInt(Y_ALPHA.indexOf(ch));
+  let out = '';
+  while (n > 0n) { out = B62[Number(n % 62n)] + out; n = n / 62n; }
+  return out;
+}
+
+function decodeShortShare(code) {
+  try {
+    let n = 0n;
+    for (const ch of code) {
+      const d = B62.indexOf(ch);
+      if (d < 0) return null;
+      n = n * 62n + BigInt(d);
+    }
+    let str = '';
+    while (n > 1n) { str = Y_ALPHA[Number(n % 66n)] + str; n = n / 66n; }
+    if (n !== 1n || !str) return null;
+    const raws = str.split('.').map(fromShortItem);
+    if (raws.some(x => !x)) return null;
+    return raws.slice(0, SHARE_MAX).filter(x => isPlayable(parseUrl(x)));
+  } catch (e) {
+    return null;
+  }
+}
+
+// 戻り値: { code, fmt } か null（fmt: 'y' 短い形 / '62' 英数字の長い形 / '64' 前の形）
 function shareCodeFromUrl() {
   const h = (location.hash || '').replace(/^#/, '');
-  let m = h.match(/^m([0-9A-Za-z]+)$/);
-  if (m) return { code: m[1], v62: true };
+  let m = h.match(/^y([0-9A-Za-z]+)$/);
+  if (m) return { code: m[1], fmt: 'y' };
+  m = h.match(/^m([0-9A-Za-z]+)$/);
+  if (m) return { code: m[1], fmt: '62' };
   m = h.match(/^s\/([A-Za-z0-9_-]+)/)
     || h.match(new RegExp('(?:^|&)' + SHARE_KEY + '=([A-Za-z0-9_-]+)'));
-  return m ? { code: m[1], v62: false } : null;
+  return m ? { code: m[1], fmt: '64' } : null;
 }
 
 function clearShareFromUrl() {
@@ -1379,7 +1431,8 @@ function showToast(msg) {
 function applySharedList() {
   const found = shareCodeFromUrl();
   if (!found) return false;
-  const shared = found.v62 ? decodeShare62(found.code) : decodeShare(found.code);
+  const shared = found.fmt === 'y' ? decodeShortShare(found.code)
+    : found.fmt === '62' ? decodeShare62(found.code) : decodeShare(found.code);
   clearShareFromUrl();   // 再読み込みでくり返さないよう、アドレスから消す
   if (!shared || !shared.length) {
     showToast('共有リンクから曲を読み取れませんでした');
@@ -1409,7 +1462,8 @@ async function shareList() {
     st.textContent = '先に曲（YouTubeのURL）を入れてください';
     return;
   }
-  const url = location.origin + location.pathname + '#m' + encodeShare62(raws);
+  const short = encodeShortShare(raws);
+  const url = location.origin + location.pathname + (short ? '#y' + short : '#m' + encodeShare62(raws));
   const title = '素数の宇宙 集中タイマー（' + raws.length + '曲入り）';
   if (navigator.share) {
     try {
