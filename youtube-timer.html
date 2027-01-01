@@ -1204,13 +1204,53 @@ function decodeShare(code) {
   }
 }
 
-// 共有リンクの形: #s/コード（LINEは「=」でリンクを切るので「=」を使わない）
-// 前の形 #share=コード も読めるように残す
+// 共有リンクの形: #m + 英数字だけのコード（LINEは「=」や「/」でリンクを切るので、記号を使わない）
+// 前の形 #s/コード と #share=コード も読めるように残す
+const B62 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+
+function encodeShare62(raws) {
+  const bytes = new TextEncoder().encode(JSON.stringify(raws));
+  let hex = '01';   // 先頭の0が消えないように1を付ける
+  bytes.forEach(b => hex += b.toString(16).padStart(2, '0'));
+  let n = BigInt('0x' + hex);
+  const base = 62n;
+  let out = '';
+  while (n > 0n) { out = B62[Number(n % base)] + out; n = n / base; }
+  return out;
+}
+
+function decodeShare62(code) {
+  try {
+    let n = 0n;
+    for (const ch of code) {
+      const d = B62.indexOf(ch);
+      if (d < 0) return null;
+      n = n * 62n + BigInt(d);
+    }
+    let hex = n.toString(16);
+    if (hex.length % 2) hex = '0' + hex;
+    if (hex.slice(0, 2) !== '01') return null;
+    const bytes = new Uint8Array((hex.length - 2) / 2);
+    for (let k = 0; k < bytes.length; k++) bytes[k] = parseInt(hex.substr(2 + k * 2, 2), 16);
+    const arr = JSON.parse(new TextDecoder().decode(bytes));
+    if (!Array.isArray(arr)) return null;
+    return arr
+      .filter(x => typeof x === 'string' && x.length <= 500)
+      .slice(0, SHARE_MAX)
+      .filter(x => isPlayable(parseUrl(x)));
+  } catch (e) {
+    return null;
+  }
+}
+
+// 戻り値: { code, v62 } か null
 function shareCodeFromUrl() {
   const h = (location.hash || '').replace(/^#/, '');
-  const m = h.match(/^s\/([A-Za-z0-9_-]+)/)
+  let m = h.match(/^m([0-9A-Za-z]+)$/);
+  if (m) return { code: m[1], v62: true };
+  m = h.match(/^s\/([A-Za-z0-9_-]+)/)
     || h.match(new RegExp('(?:^|&)' + SHARE_KEY + '=([A-Za-z0-9_-]+)'));
-  return m ? m[1] : null;
+  return m ? { code: m[1], v62: false } : null;
 }
 
 function clearShareFromUrl() {
@@ -1229,9 +1269,9 @@ function showToast(msg) {
 // 共有リンクで開かれたら、その曲リストをこの端末に保存する
 // 戻り値: 読み込んだら true
 function applySharedList() {
-  const code = shareCodeFromUrl();
-  if (!code) return false;
-  const shared = decodeShare(code);
+  const found = shareCodeFromUrl();
+  if (!found) return false;
+  const shared = found.v62 ? decodeShare62(found.code) : decodeShare(found.code);
   clearShareFromUrl();   // 再読み込みでくり返さないよう、アドレスから消す
   if (!shared || !shared.length) {
     showToast('共有リンクから曲を読み取れませんでした');
@@ -1261,7 +1301,7 @@ async function shareList() {
     st.textContent = '先に曲（YouTubeのURL）を入れてください';
     return;
   }
-  const url = location.origin + location.pathname + '#s/' + encodeShare(raws);
+  const url = location.origin + location.pathname + '#m' + encodeShare62(raws);
   const title = '集中タイマー（' + raws.length + '曲入り）';
   if (navigator.share) {
     try {
