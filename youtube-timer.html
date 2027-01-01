@@ -358,6 +358,8 @@
   .browser-tip.show { display: block; }
   .browser-tip b { color: var(--warn); }
   .browser-tip .btn { width: 100%; margin-top: 8px; }
+  .browser-tip .tip-now { margin-top: 6px; color: #8fe3b0; }
+  .browser-tip .tip-now:empty { display: none; }
   .btn-chrome {
     padding: 10px;
     font-size: 13px;
@@ -971,9 +973,10 @@
 
   <!-- iPhone の Safari で開いている時の案内 -->
   <div class="browser-tip" id="browserTip">
-    <b>CMを減らすには Chromeアプリ がおすすめです。</b><br>
+    <b>iPhone・iPadでは Chromeアプリ がおすすめです。</b><br>
     Safariでは、YouTube Premiumのログインが埋め込みの曲に届かず、CMが流れることがあります。
-    <button class="btn btn-chrome" onclick="openInChrome()">Chromeアプリでこのページを開く</button>
+    <div class="tip-now" id="tipNow"></div>
+    <button class="btn btn-chrome" id="btnChrome" onclick="openInChrome()">Chromeアプリでこのページを開く</button>
   </div>
 
   <!-- 再生中の曲 -->
@@ -2943,7 +2946,18 @@ function applyUrlMinutes() {
   if (localStorage.getItem(STORE_MUSIC) === '0') document.getElementById('musicToggle').checked = false;
   applyMusicMode();
 
-  if (isIOSSafari()) document.getElementById('browserTip').classList.add('show');
+  // どのブラウザで開いても案内を出す（受け取った人の環境がわからないため）
+  document.getElementById('browserTip').classList.add('show');
+  (function () {
+    const now = document.getElementById('tipNow');
+    const btn = document.getElementById('btnChrome');
+    if (isIOS() && /CriOS/.test(navigator.userAgent)) {
+      now.textContent = '✓ いまはChromeで開いています。このままお使いください。';
+      btn.style.display = 'none';
+    } else if (!isIOS()) {
+      btn.style.display = 'none';   // Chromeで開くボタンはiPhone・iPad専用
+    }
+  })();
 
   loadDimSetting();
   forcePlaybackSession();
