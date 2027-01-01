@@ -946,6 +946,9 @@
   body.in-session .prime-view { width: min(178px, 48vw); margin-bottom: 6px; }
   body.in-session .elapsed-label { font-size: 10px; margin-bottom: 2px; }
   body.in-session .prime-line { font-size: 12px; }
+  /* 終わった時は銀河を大きく見せる（ごほうび） */
+  body.in-session.reward .prime-view { width: min(250px, 70vw); }
+  body.in-session.reward .time-big { font-size: 46px; }
   @media (prefers-reduced-motion: reduce) { .prime-ribbon span { animation: none; } }
 </style>
 </head>
@@ -2543,6 +2546,9 @@ function finishTimer() {
 function playGalaxyReward() {
   const totalSec = totalMinutes * 60;
   const line = document.getElementById('primeLine');
+  document.body.classList.add('reward');
+  primeView.resize();
+  layoutOrbit();
   primeView.replay(totalSec, 7000, (n, done) => {
     if (!finished || !line) return;
     if (done) {
@@ -2574,7 +2580,7 @@ function resetTimer() {
   releaseWakeLock();
   stopDim();
 
-  document.body.classList.remove('in-session');
+  document.body.classList.remove('in-session', 'reward');
   document.getElementById('btnStart').style.display = '';
   document.getElementById('btnStart').textContent = 'スタート';
   document.getElementById('btnStart').onclick = startTimer;
