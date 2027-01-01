@@ -1204,9 +1204,12 @@ function decodeShare(code) {
   }
 }
 
+// 共有リンクの形: #s/コード（LINEは「=」でリンクを切るので「=」を使わない）
+// 前の形 #share=コード も読めるように残す
 function shareCodeFromUrl() {
   const h = (location.hash || '').replace(/^#/, '');
-  const m = h.match(new RegExp('(?:^|&)' + SHARE_KEY + '=([A-Za-z0-9_-]+)'));
+  const m = h.match(/^s\/([A-Za-z0-9_-]+)/)
+    || h.match(new RegExp('(?:^|&)' + SHARE_KEY + '=([A-Za-z0-9_-]+)'));
   return m ? m[1] : null;
 }
 
@@ -1258,7 +1261,7 @@ async function shareList() {
     st.textContent = '先に曲（YouTubeのURL）を入れてください';
     return;
   }
-  const url = location.origin + location.pathname + '#' + SHARE_KEY + '=' + encodeShare(raws);
+  const url = location.origin + location.pathname + '#s/' + encodeShare(raws);
   const title = '集中タイマー（' + raws.length + '曲入り）';
   if (navigator.share) {
     try {
